@@ -9,6 +9,7 @@ const itemSuffixInput = document.getElementById("item-suffix");
 const resultPrefixInput = document.getElementById("result-prefix");
 const resultSuffixInput = document.getElementById("result-suffix");
 const collapseEmptyInput = document.getElementById("collapse-empty");
+const removeDuplicatesInput = document.getElementById("remove-duplicates");
 const copyBtn = document.getElementById("copy-btn");
 const swapBtn = document.getElementById("swap-btn");
 const clearBtn = document.getElementById("clear-btn");
@@ -29,7 +30,19 @@ function getOptions() {
     resultPrefix: resultPrefixInput.value,
     resultSuffix: resultSuffixInput.value,
     collapseEmpty: collapseEmptyInput.checked,
+    removeDuplicates: removeDuplicatesInput.checked,
   };
+}
+
+function uniqueItems(items) {
+  const seen = new Set();
+  const unique = [];
+  for (const item of items) {
+    if (seen.has(item)) continue;
+    seen.add(item);
+    unique.push(item);
+  }
+  return unique;
 }
 
 function splitLines(text) {
@@ -44,6 +57,9 @@ function columnToList(text, opts) {
   let items = splitLines(text);
   if (opts.collapseEmpty) {
     items = items.filter((line) => line.trim() !== "");
+  }
+  if (opts.removeDuplicates) {
+    items = uniqueItems(items);
   }
   if (!items.length) {
     return "";
@@ -73,6 +89,9 @@ function listToColumn(text, opts) {
   let lines = items.map((item) => stripAffix(item, opts.itemPrefix, opts.itemSuffix));
   if (opts.collapseEmpty) {
     lines = lines.filter((line) => line.trim() !== "");
+  }
+  if (opts.removeDuplicates) {
+    lines = uniqueItems(lines);
   }
   return lines.join("\n");
 }
@@ -135,6 +154,7 @@ document.querySelectorAll(".preset-btn").forEach((button) => {
 });
 
 collapseEmptyInput.addEventListener("change", convert);
+removeDuplicatesInput.addEventListener("change", convert);
 
 swapBtn.addEventListener("click", () => {
   const previousResult = resultOutput.value;

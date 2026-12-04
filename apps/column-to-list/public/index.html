@@ -86,10 +86,16 @@
           <button type="button" class="ghost-btn preset-btn" data-delimiter="&#9;">Tab</button>
         </div>
 
-        <label class="checkbox-label" for="collapse-empty">
-          <input id="collapse-empty" type="checkbox" checked />
-          Collapse empty lines
-        </label>
+        <div class="option-row">
+          <label class="checkbox-label" for="collapse-empty">
+            <input id="collapse-empty" type="checkbox" checked />
+            Collapse empty lines
+          </label>
+          <label class="checkbox-label" for="remove-duplicates">
+            <input id="remove-duplicates" type="checkbox" />
+            Remove duplicates
+          </label>
+        </div>
 
         <label for="source-input" id="source-label">Column</label>
         <textarea
@@ -144,7 +150,10 @@
         <h2 id="how-to-title">How to use it</h2>
         <ol>
           <li>Copy a column of cells from Excel or Google Sheets.</li>
-          <li>Paste into the input box. Empty rows are dropped when collapse is on.</li>
+          <li>
+            Paste into the input box. Empty rows are dropped when collapse is on. Check Remove
+            duplicates to keep only the first of each repeated entry.
+          </li>
           <li>Copy the joined list and paste it wherever you need it.</li>
         </ol>
         <p>
