@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>STL Viewer — Private, In-Browser | NeoNema</title>
+    <meta
+      name="description"
+      content="View a binary or ASCII STL model in your browser. Orbit, zoom, and inspect the size. Nothing is uploaded."
+    />
+    <link rel="canonical" href="https://tools.neonema.com/stl/" />
+    <link rel="icon" type="image/png" href="./NeoNema.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+    <script>
+      (function () {
+        if (window.self !== window.top) {
+          document.documentElement.classList.add("hub-embed");
+        }
+      })();
+    </script>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <header class="header">
+      <div class="header-inner">
+        <div class="brand">
+          <a href="https://neonema.com/">
+            <img src="./NeoNema.png" alt="NeoNema" class="brand-main" />
+          </a>
+        </div>
+      </div>
+    </header>
+
+    <main class="container">
+      <section class="hero">
+        <p class="kicker">Fast. Private. Useful.</p>
+        <h1>STL Viewer</h1>
+        <p class="hero-copy">
+          Open a binary or ASCII STL and orbit the model. The size is reported in the file's own
+          units.
+        </p>
+      </section>
+
+      <section class="tool-card" aria-labelledby="tool-title">
+        <h2 id="tool-title" class="visually-hidden">View an STL model</h2>
+
+        <label class="file-drop" id="file-drop" for="stl-file">
+          <span class="file-drop-title" id="file-label">Choose an STL file</span>
+          <span class="file-drop-hint">Up to 24 MB and 300,000 triangles. Drag a .stl file here, or click to browse.</span>
+          <input id="stl-file" type="file" accept=".stl,model/stl" />
+        </label>
+
+        <p id="status" class="status" aria-live="polite"></p>
+
+        <div class="viewport" id="viewport">
+          <p class="viewport-empty" id="viewport-empty">The model appears here.</p>
+          <canvas
+            id="view"
+            hidden
+            tabindex="0"
+            aria-label="Model view. Drag to rotate, scroll or pinch to zoom, or use the arrow keys."
+          ></canvas>
+        </div>
+
+        <dl class="stats" id="stats" hidden>
+          <div>
+            <dt>Triangles</dt>
+            <dd id="stat-triangles">0</dd>
+          </div>
+          <div>
+            <dt>Size (file units)</dt>
+            <dd id="stat-size">0</dd>
+          </div>
+          <div>
+            <dt>File</dt>
+            <dd id="stat-file">0</dd>
+          </div>
+        </dl>
+
+        <div class="actions">
+          <button id="fit-btn" type="button" disabled>Fit view</button>
+          <button id="wire-btn" type="button" class="ghost-btn" aria-pressed="false" disabled>Wireframe</button>
+          <button id="clear-btn" type="button" class="ghost-btn" disabled>Clear</button>
+        </div>
+      </section>
+
+      <p class="privacy-note">
+        <span class="privacy-bold">Private by design.</span>
+        Rendering happens on your device. NeoNema never sees the file you open.
+      </p>
+    </main>
+
+    <footer class="footer">
+      <a href="./privacy-policy.html">Privacy Policy</a>
+      <a href="./terms.html">Terms of Service</a>
+      <a href="https://neonema.com/request.html">Request a feature</a>
+    </footer>
+
+    <script src="./stl.js"></script>
+    <script src="./app.js"></script>
+  </body>
+</html>

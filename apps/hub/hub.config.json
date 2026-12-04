@@ -131,6 +131,12 @@
       "path": "/pdf-to-markdown/index.html"
     },
     {
+      "id": "stl",
+      "label": "STL Viewer",
+      "category": "files",
+      "path": "/stl/index.html"
+    },
+    {
       "id": "sensitivity",
       "label": "Aim Sensitivity",
       "category": "play",
