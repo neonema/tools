@@ -1,0 +1,22 @@
+OpenSCAD libraries
+==================
+
+libraries.zip contains two libraries this page can mount when a script
+includes them. They are data files the OpenSCAD program reads. They are not
+linked into the page.
+
+BOSL2
+-----
+
+The Belfry OpenSCAD Library, v2, tag v2.0.782.
+https://github.com/BelfrySCAD/BOSL2
+License: BSD 2-Clause. The text is BOSL2.LICENSE in this folder and LICENSE
+inside libraries.zip under BOSL2/.
+
+MCAD
+----
+
+OpenSCAD Parametric CAD Library, commit bd0a7ba3f042bfbced5ca1894b236cea08904e26.
+https://github.com/openscad/MCAD
+License: GNU LGPL 2.1. The text is MCAD.lgpl-2.1.txt in this folder and inside
+libraries.zip under MCAD/.

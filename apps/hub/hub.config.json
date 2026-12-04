@@ -137,6 +137,12 @@
       "path": "/stl/index.html"
     },
     {
+      "id": "openscad",
+      "label": "OpenSCAD",
+      "category": "files",
+      "path": "/openscad/index.html"
+    },
+    {
       "id": "sensitivity",
       "label": "Aim Sensitivity",
       "category": "play",

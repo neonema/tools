@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>OpenSCAD — Edit, Preview, and Download STL | NeoNema</title>
+    <meta
+      name="description"
+      content="Edit an OpenSCAD script, preview the solid, and download an STL. Rendering stays in your browser."
+    />
+    <link rel="canonical" href="https://tools.neonema.com/openscad/" />
+    <link rel="icon" type="image/png" href="./NeoNema.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+    <script>
+      (function () {
+        if (window.self !== window.top) {
+          document.documentElement.classList.add("hub-embed");
+        }
+      })();
+    </script>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <header class="header">
+      <div class="header-inner">
+        <div class="brand">
+          <a href="https://neonema.com/">
+            <img src="./NeoNema.png" alt="NeoNema" class="brand-main" />
+          </a>
+        </div>
+      </div>
+    </header>
+
+    <main class="container">
+      <section class="hero">
+        <p class="kicker">Fast. Private. Useful.</p>
+        <h1>OpenSCAD</h1>
+        <p class="hero-copy">
+          Edit a script, preview the solid, and download an STL. BOSL2 and MCAD includes work.
+          Rendering stays on this device.
+        </p>
+      </section>
+
+      <section class="tool-card" aria-labelledby="tool-title">
+        <h2 id="tool-title" class="visually-hidden">Edit and preview OpenSCAD</h2>
+
+        <div class="workspace">
+          <div class="editor">
+            <div class="pane-head">
+              <label for="source">OpenSCAD</label>
+              <label class="file-btn">
+                Open file
+                <input id="scad-file" type="file" accept=".scad,text/plain,.txt" />
+              </label>
+            </div>
+            <textarea
+              id="source"
+              spellcheck="false"
+              autocomplete="off"
+              autocapitalize="off"
+              aria-label="OpenSCAD source"
+            ></textarea>
+          </div>
+
+          <div class="preview">
+            <div class="pane-head">
+              <h2 class="pane-title">Preview</h2>
+            </div>
+            <div class="viewport" id="viewport">
+              <p class="viewport-empty" id="viewport-empty">The model appears here.</p>
+              <canvas
+                id="view"
+                hidden
+                tabindex="0"
+                aria-label="Model preview. Drag to rotate, scroll or pinch to zoom, or use the arrow keys."
+              ></canvas>
+            </div>
+          </div>
+        </div>
+
+        <dl class="stats" id="stats" hidden>
+          <div>
+            <dt>Triangles</dt>
+            <dd id="stat-triangles">0</dd>
+          </div>
+          <div>
+            <dt>Size</dt>
+            <dd id="stat-size">0</dd>
+          </div>
+        </dl>
+
+        <p id="status" class="status" aria-live="polite">Loading OpenSCAD…</p>
+
+        <div class="actions">
+          <button id="render-btn" type="button">Render</button>
+          <button id="cancel-btn" type="button" class="ghost-btn" hidden>Cancel</button>
+          <button id="download-btn" type="button" class="ghost-btn" disabled>Download STL</button>
+          <button id="fit-btn" type="button" class="ghost-btn" disabled>Fit view</button>
+        </div>
+      </section>
+
+      <p class="privacy-note">
+        <span class="privacy-bold">Private by design.</span>
+        Rendering happens on your device. NeoNema never sees the script you edit.
+      </p>
+    </main>
+
+    <footer class="footer">
+      <a href="./privacy-policy.html">Privacy Policy</a>
+      <a href="./terms.html">Terms of Service</a>
+      <a href="./vendor/openscad/NOTICE.txt">OpenSCAD license</a>
+      <a href="https://neonema.com/request.html">Request a feature</a>
+    </footer>
+
+    <script src="./mesh.js"></script>
+    <script src="./preview.js"></script>
+    <script src="./app.js"></script>
+  </body>
+</html>
