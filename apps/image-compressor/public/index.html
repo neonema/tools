@@ -1,0 +1,269 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Compress Image to Target Size in KB — Free | NeoNema</title>
+    <meta
+      name="description"
+      content="Compress an image to 20 KB, 50 KB, 100 KB, 200 KB or any custom size. Reduce JPEG, PNG and WebP photos in your browser without uploading them."
+    />
+    <link rel="canonical" href="https://tools.neonema.com/image-compressor/" />
+    <link rel="icon" type="image/png" href="./NeoNema.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+    <script>
+      (function () {
+        if (window.self !== window.top) {
+          document.documentElement.classList.add("hub-embed");
+        }
+      })();
+    </script>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <header class="header">
+      <div class="header-inner">
+        <div class="brand">
+          <a href="https://neonema.com/">
+            <img src="./NeoNema.png" alt="NeoNema" class="brand-main" />
+          </a>
+        </div>
+      </div>
+    </header>
+
+    <main class="container">
+      <section class="hero">
+        <p class="kicker">Fast. Private. Useful.</p>
+        <h1>Compress Image to Target Size</h1>
+        <p class="hero-copy">Choose a maximum file size and compress your image without uploading it.</p>
+      </section>
+
+      <section class="tool-card" id="tool" aria-labelledby="tool-title">
+        <h2 id="tool-title" class="visually-hidden">Image compressor</h2>
+
+        <label class="file-drop" id="file-drop" for="image-file">
+          <span class="file-drop-title">Drop an image here</span>
+          <span class="file-drop-action">Choose image</span>
+          <span class="file-drop-hint">JPEG, PNG or WebP. Click to browse or paste from your clipboard.</span>
+          <span class="file-drop-hint" id="limit-note">Up to 50 MB and 40 megapixels, or 30 MB and 25 megapixels on phones and tablets.</span>
+          <input id="image-file" type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" />
+        </label>
+
+        <div class="example-row" id="example-row">
+          <button id="example-btn" type="button" class="ghost-btn">Try a sample image</button>
+        </div>
+
+        <div class="source" id="source" hidden>
+          <canvas id="source-preview" class="preview" role="img" aria-label="Original image preview"></canvas>
+          <div class="source-info">
+            <p class="file-name" id="source-name"></p>
+            <dl class="facts">
+              <div><dt>Format</dt><dd id="source-format"></dd></div>
+              <div><dt>Dimensions</dt><dd id="source-dimensions"></dd></div>
+              <div><dt>File size</dt><dd id="source-size"></dd></div>
+            </dl>
+            <div class="actions">
+              <button id="change-btn" type="button" class="ghost-btn">Choose another image</button>
+            </div>
+          </div>
+        </div>
+
+        <fieldset class="target">
+          <legend>Maximum file size</legend>
+          <div class="presets" id="presets">
+            <button type="button" class="preset" data-target="20000" aria-pressed="false">20 KB</button>
+            <button type="button" class="preset" data-target="50000" aria-pressed="false">50 KB</button>
+            <button type="button" class="preset" data-target="100000" aria-pressed="false">100 KB</button>
+            <button type="button" class="preset" data-target="200000" aria-pressed="true">200 KB</button>
+            <button type="button" class="preset" data-target="500000" aria-pressed="false">500 KB</button>
+            <button type="button" class="preset" data-target="1000000" aria-pressed="false">1 MB</button>
+            <button type="button" class="preset" data-target="2000000" aria-pressed="false">2 MB</button>
+          </div>
+          <div class="custom-target">
+            <label for="target-value">Custom size</label>
+            <input id="target-value" type="number" inputmode="decimal" min="0" step="any" value="200" aria-describedby="target-help" />
+            <select id="target-unit" aria-label="Unit">
+              <option value="KB" selected>KB</option>
+              <option value="MB">MB</option>
+            </select>
+          </div>
+          <p class="help" id="target-help">The result will be at or below this size whenever possible. 1 KB = 1,000 bytes.</p>
+        </fieldset>
+
+        <details class="advanced" id="advanced">
+          <summary>Output settings <span class="summary-state" id="summary-state">JPEG · original dimensions</span></summary>
+          <div class="advanced-body">
+            <label for="output-format">Output format</label>
+            <select id="output-format">
+              <option value="image/jpeg">JPEG</option>
+              <option value="image/webp">WebP</option>
+            </select>
+            <p class="help" id="format-help"></p>
+            <label class="check" for="allow-resize">
+              <input id="allow-resize" type="checkbox" />
+              <span>Allow smaller dimensions if needed</span>
+            </label>
+            <p class="help">Proportions stay the same. Images are never enlarged or reduced below 64 pixels on the shorter side.</p>
+          </div>
+        </details>
+
+        <p class="notice" id="alpha-warning" hidden>
+          This image has transparent areas. JPEG cannot keep transparency, so those areas will be filled with white.
+        </p>
+
+        <div class="actions main-actions">
+          <button id="compress-btn" type="button" class="primary-btn" disabled>Compress Image</button>
+          <button id="cancel-btn" type="button" class="ghost-btn" hidden>Cancel</button>
+          <button id="reset-btn" type="button" class="ghost-btn">Reset</button>
+        </div>
+
+        <p id="status" class="status" role="status" aria-live="polite"></p>
+        <p id="progress" class="help progress" aria-hidden="true"></p>
+
+        <div class="actions" id="recovery" hidden>
+          <button id="resize-retry-btn" type="button" class="ghost-btn">Allow resizing and try again</button>
+        </div>
+
+        <section class="result" id="result" aria-labelledby="result-title" hidden>
+          <h3 id="result-title" tabindex="-1">Result</h3>
+          <p class="verdict" id="verdict"></p>
+          <div class="compare">
+            <figure>
+              <canvas id="before-preview" class="preview" role="img" aria-label="Before compression"></canvas>
+              <figcaption>
+                <strong>Before</strong>
+                <span id="before-size"></span>
+                <span id="before-dimensions"></span>
+              </figcaption>
+            </figure>
+            <figure>
+              <img id="after-preview" class="preview" alt="After compression" />
+              <figcaption>
+                <strong id="after-label">After</strong>
+                <span id="after-size"></span>
+                <span id="after-dimensions"></span>
+              </figcaption>
+            </figure>
+          </div>
+          <p class="savings" id="savings"></p>
+          <p class="help" id="download-name"></p>
+          <div class="actions">
+            <button id="download-btn" type="button" class="primary-btn">Download image</button>
+            <button id="again-btn" type="button" class="ghost-btn">Change settings</button>
+            <button id="encode-anyway-btn" type="button" class="ghost-btn" hidden>Encode anyway</button>
+          </div>
+        </section>
+      </section>
+
+      <div class="guide">
+        <section aria-labelledby="how-title">
+          <h2 id="how-title">How to compress an image to a specific size</h2>
+          <ol>
+            <li>Drop, choose or paste a JPEG, PNG or WebP image.</li>
+            <li>Pick a maximum size, or type your own in KB or MB.</li>
+            <li>Select <strong>Compress Image</strong>.</li>
+            <li>Check the preview and the exact byte count, then download the file.</li>
+          </ol>
+          <p>
+            To reduce image size in KB, this compressor tries several quality levels and measures each file it creates. It keeps
+            the best one that fits under your limit, which is useful for job applications, school forms,
+            profile pictures and other uploads with a strict size cap.
+          </p>
+        </section>
+
+        <section aria-labelledby="kb-title">
+          <h2 id="kb-title">Reduce a photo to 100 KB or 200 KB</h2>
+          <p>
+            Open your photo, select <strong>100 KB</strong> or <strong>200 KB</strong>, and compress it.
+            For example, a 3 MB phone photo can often be brought under 200 KB as a JPEG. If the photo is
+            very large or detailed, turn on <strong>Allow smaller dimensions if needed</strong> in Output
+            settings. The same steps work when you need to compress an image to 50 KB or 20 KB, though
+            those limits usually require smaller dimensions.
+          </p>
+          <p>
+            Sizes here use 1,000 bytes per KB, so a 100 KB target means at most 100,000 bytes. That also
+            fits forms that count 1 KB as 1,024 bytes.
+          </p>
+        </section>
+
+        <section aria-labelledby="quality-title">
+          <h2 id="quality-title">Reducing quality or reducing dimensions</h2>
+          <p>
+            Lowering quality keeps the same width and height but discards fine detail. Reducing dimensions
+            makes the picture smaller in pixels while keeping its proportions. The tool lowers quality
+            first and only shrinks the dimensions when you allow it and quality alone is not enough.
+          </p>
+        </section>
+
+        <section aria-labelledby="format-title">
+          <h2 id="format-title">JPEG or WebP output</h2>
+          <p>
+            JPEG is accepted by almost every website and form, so it is the default for photos and the
+            safest choice when you compress a JPEG online for an upload. WebP often
+            looks better at the same file size and can keep transparent backgrounds. Some upload forms do
+            not accept WebP, and some browsers cannot create it. If you save a transparent image as JPEG,
+            the transparent areas become white.
+          </p>
+        </section>
+
+        <section aria-labelledby="small-title">
+          <h2 id="small-title">When the target size is too small</h2>
+          <p>
+            If no version fits, you will see the smallest size that was tried and no download is offered.
+            Allow smaller dimensions, choose a larger target, or crop away unneeded parts of the image in
+            another app and try again. Animated images, GIFs, HEIC photos and SVG files are not supported.
+          </p>
+        </section>
+
+        <section class="faq" aria-labelledby="faq-title">
+          <h2 id="faq-title">Frequently asked questions</h2>
+          <h3>Can I compress an image to exactly 100 KB?</h3>
+          <p>
+            The result is at or below 100 KB, usually a little under it. Image encoders cannot reliably
+            produce an exact byte count, so the tool treats your number as a maximum.
+          </p>
+          <h3>Will compression reduce image quality?</h3>
+          <p>
+            Yes. JPEG and WebP compression here is lossy. A modest reduction may be hard to notice, while a
+            very small target can make the image look softer or blocky.
+          </p>
+          <h3>Can I compress an image without changing its dimensions?</h3>
+          <p>
+            Yes, as long as lower quality is enough to reach the target. Dimensions stay the same unless you
+            choose to allow smaller ones.
+          </p>
+          <h3>Are my photos uploaded or stored?</h3>
+          <p>
+            No. Your browser compresses the image on your device. NeoNema does not receive or store your
+            images or file names.
+          </p>
+          <h3>Does this work on mobile?</h3>
+          <p>
+            Yes, in current mobile browsers. Phones and tablets have a lower size limit to stay within
+            their available memory, and large photos may take a few seconds.
+          </p>
+        </section>
+      </div>
+
+      <p class="privacy-note">
+        <span class="privacy-bold">Private by design.</span>
+        Compression happens entirely on your device. NeoNema never sees the image you choose.
+      </p>
+    </main>
+
+    <footer class="footer">
+      <a href="./privacy-policy.html">Privacy Policy</a>
+      <a href="./terms.html">Terms of Service</a>
+      <a href="https://neonema.com/request.html">Request a feature</a>
+    </footer>
+
+    <script src="./image-kit.js"></script>
+    <script src="./compress.js"></script>
+    <script src="./app.js"></script>
+  </body>
+</html>
