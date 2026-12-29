@@ -53,6 +53,12 @@
       "path": "/json/index.html"
     },
     {
+      "id": "json-to-csv",
+      "label": "JSON to CSV",
+      "category": "text",
+      "path": "/json-to-csv/index.html"
+    },
+    {
       "id": "column-to-list",
       "label": "Column to Comma List",
       "category": "text",

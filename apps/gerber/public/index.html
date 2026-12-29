@@ -3,10 +3,10 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Gerber to SVG — Private, In-Browser | NeoNema</title>
+    <title>Gerber to SVG Converter for LightBurn &amp; PCB Stencils | NeoNema</title>
     <meta
       name="description"
-      content="Convert a Gerber layer to SVG in your browser. Solder paste, copper, mask, silk, and outline. Nothing is uploaded."
+      content="Convert a single Gerber layer to SVG for LightBurn. Choose pad outlines or filled shapes for a PCB solder paste stencil. Your file stays in your browser."
     />
     <link rel="canonical" href="https://tools.neonema.com/gerber/" />
     <link rel="icon" type="image/png" href="./NeoNema.png" />
@@ -24,6 +24,7 @@
       })();
     </script>
     <link rel="stylesheet" href="./styles.css" />
+    <link rel="stylesheet" href="/tool-help.css" />
   </head>
   <body>
     <header class="header">
@@ -39,10 +40,10 @@
     <main class="container">
       <section class="hero">
         <p class="kicker">Fast. Private. Useful.</p>
-        <h1>Gerber to SVG</h1>
+        <h1>Gerber to SVG Converter</h1>
         <p class="hero-copy">
-          Upload one Gerber layer and download an SVG. Solder paste, copper, mask, silk, and
-          outline all work.
+          Choose a solder paste, copper, mask, silk or outline layer. Preview the pad outlines
+          or filled shapes before downloading your SVG.
         </p>
       </section>
 
@@ -83,6 +84,16 @@
           <button id="clear-btn" type="button" class="ghost-btn" disabled>Clear</button>
         </div>
       </section>
+
+      <details class="tool-help">
+        <summary>How do I make a solder paste stencil for LightBurn?</summary>
+        <ol>
+          <li>Export the front or back paste layer from your PCB editor. Choose that single Gerber file, not the job file or ZIP.</li>
+          <li>Use <strong>Outlines</strong> to follow each pad’s perimeter. For solid pads, choose <strong>Filled</strong> and use Fill or Offset Fill in LightBurn.</li>
+          <li>Download the SVG and import it into LightBurn. Check a known distance before cutting.</li>
+        </ol>
+        <p>For example, if two pad centers are 10 mm apart on the board, they should still be 10 mm apart after import. If not, check the SVG import scale before proceeding.</p>
+      </details>
 
       <p class="privacy-note">
         <span class="privacy-bold">Private by design.</span>

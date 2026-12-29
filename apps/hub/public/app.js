@@ -1,4 +1,7 @@
 const toolPanel = document.getElementById("tool-panel");
+const hubTitle = document.title;
+const canonical = document.querySelector('link[rel="canonical"]');
+const hubUrl = canonical.href;
 
 /**
  * The tool sidebar (`.tool-nav`) is baked into this page at build time by
@@ -34,7 +37,11 @@ function getDefaultToolId() {
 
 function getToolIdFromHash() {
   const match = location.hash.match(/^#\/([^/?#]+)/);
-  return match ? decodeURIComponent(match[1]) : null;
+  try {
+    return match ? decodeURIComponent(match[1]) : null;
+  } catch {
+    return null;
+  }
 }
 
 function pathForTool(toolId) {
@@ -46,6 +53,10 @@ function setActiveTab(toolId) {
 
   const tool = getToolById(toolId);
   if (!tool) return;
+
+  const onToolPath = location.pathname === pathForTool(tool.id);
+  document.title = onToolPath ? `${tool.label} | NeoNema` : hubTitle;
+  canonical.href = onToolPath ? new URL(pathForTool(tool.id), hubUrl).href : hubUrl;
 
   for (const link of navLinks) {
     if (link.dataset.toolId === toolId) {
@@ -160,40 +171,22 @@ function showToolFrame(toolId) {
   startHubHeartbeat();
 }
 
-/** Drop legacy `#/<tool-id>` routes only — leave unrelated fragments alone. */
-function clearLegacyHash() {
-  if (/^#\//.test(location.hash)) {
-    history.replaceState(null, "", location.pathname + location.search);
-  }
-}
-
-/**
- * In-session hub UX: switch the iframe without leaving `/`.
- * Tab `href`s point at path URLs so crawlers, middle-click, and open-in-new-tab
- * hit the indexable tool page.
- */
+// Reloading the address opens the standalone page. History never contains tool input.
 function activateToolInHub(toolId) {
-  if (!hubConfig || !getToolById(toolId)) return;
-  clearLegacyHash();
+  if (!getToolById(toolId)) return;
+  const path = pathForTool(toolId);
+  if (location.pathname !== path) history.pushState(null, "", path);
   setActiveTab(toolId);
 }
 
-function applyInitialRoute() {
-  const hashToolId = getToolIdFromHash();
-  if (hashToolId && getToolById(hashToolId)) {
-    // Legacy /#/<tool-id> bookmarks: stay on the hub and clear the hash.
-    // Do not location.replace to /<tool-id>/ here — a stale edge 301 or
-    // cached tool page that still redirects path → hash would loop forever.
-    activateToolInHub(hashToolId);
-    return;
+function restoreRoute() {
+  if (location.hash.startsWith("#/")) {
+    // Replace legacy bookmarks without a network redirect or an extra Back step.
+    const legacy = getToolById(getToolIdFromHash());
+    history.replaceState(null, "", legacy ? pathForTool(legacy.id) : "/");
   }
-
-  // Unknown `#/whatever` falls back to the default tool; clear it so the URL
-  // does not keep advertising a route the hub ignored.
-  const fallbackId = getDefaultToolId();
-  if (fallbackId) {
-    activateToolInHub(fallbackId);
-  }
+  const tool = hubConfig.tools.find(({ id }) => pathForTool(id) === location.pathname);
+  setActiveTab(tool?.id ?? getDefaultToolId());
 }
 
 function bindNavLinks() {
@@ -214,7 +207,7 @@ function bindNavLinks() {
 
 async function initHub() {
   try {
-    const response = await fetch("./hub.config.json");
+    const response = await fetch("/hub.config.json");
     if (!response.ok) {
       throw new Error(`Failed to load hub config (${response.status})`);
     }
@@ -225,7 +218,8 @@ async function initHub() {
     }
 
     bindNavLinks();
-    applyInitialRoute();
+    window.addEventListener("popstate", restoreRoute);
+    restoreRoute();
   } catch (error) {
     // The nav links still work as ordinary page loads; only in-place switching is lost.
     const message = document.createElement("p");

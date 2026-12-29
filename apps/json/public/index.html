@@ -3,10 +3,10 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>JSON Utility Toolkit - by NeoNema</title>
+    <title>JSON Formatter &amp; Validator | NeoNema</title>
     <meta
       name="description"
-      content="Validate, prettify, minify, and lint JSON in one focused tab. Private, browser-only, and simple."
+      content="Format, validate and minify JSON locally. Compare files with JSON diff, run JSONPath queries, convert CSV or YAML, and generate TypeScript types or Zod schemas."
     />
     <link rel="canonical" href="https://tools.neonema.com/json/" />
     <link rel="icon" type="image/png" href="./NeoNema.png" />
@@ -24,6 +24,7 @@
       })();
     </script>
     <link rel="stylesheet" href="./styles.css?v=3" />
+    <link rel="stylesheet" href="/tool-help.css" />
   </head>
   <body>
     <header class="header">
@@ -40,7 +41,8 @@
       <div class="main-content">
         <section class="hero">
           <p class="kicker">Fast. Private. Useful.</p>
-          <h1>JSON Utility Toolkit</h1>
+          <h1>JSON Formatter &amp; Validator</h1>
+          <p class="hero-copy">Check, format and minify JSON, compare documents or convert data in your browser.</p>
         </section>
 
         <section class="tool-card" aria-labelledby="tool-title">
@@ -51,13 +53,13 @@
               Validate/Format/Lint
             </button>
             <button class="tool-tab" type="button" data-tool="typegen" role="tab" aria-selected="false">
-              Type Generator
+              TypeScript &amp; Zod
             </button>
             <button class="tool-tab" type="button" data-tool="diff" role="tab" aria-selected="false">
-              Diff Finder
+              JSON Diff
             </button>
             <button class="tool-tab" type="button" data-tool="jsonpath" role="tab" aria-selected="false">
-              Selector
+              JSONPath
             </button>
             <button class="tool-tab" type="button" data-tool="convert" role="tab" aria-selected="false">
               Converters
@@ -175,6 +177,15 @@
         </section>
       </div>
 
+      <details class="tool-help">
+        <summary>How do I check JSON and use the other tools?</summary>
+        <ol>
+          <li>Paste JSON or drop a file in the input. Choose <strong>Run Checks</strong> to find syntax errors. For example, remove the last comma in <code>{"id":7,}</code> to get <code>{"id":7}</code>.</li>
+          <li>Use <strong>JSON Diff</strong> to compare two documents, or <strong>JSONPath</strong> to select a value. For the example above, <code>$.id</code> returns <code>7</code>.</li>
+          <li>Choose <strong>Converters</strong> for CSV or YAML, or <strong>TypeScript &amp; Zod</strong> to generate code from a sample. Check optional fields against other samples before using the result.</li>
+        </ol>
+      </details>
+
       <p class="privacy-note">
         <span class="privacy-bold">Private by design.</span>
         Formatting, validation, and conversion happen on your device. NeoNema never sees what you
@@ -188,6 +199,7 @@
       <a href="https://neonema.com/request.html">Request a feature</a>
     </footer>
 
-    <script src="./app.js?v=2"></script>
+    <script src="./csv.js"></script>
+    <script src="./app.js?v=3"></script>
   </body>
 </html>

@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>JSON to CSV Converter — Free, No Upload | NeoNema</title>
+    <meta
+      name="description"
+      content="Convert a JSON array or object to CSV with column headers. Preview, copy or download the CSV in your browser without uploading your data."
+    />
+    <link rel="canonical" href="https://tools.neonema.com/json-to-csv/" />
+    <link rel="icon" type="image/png" href="./NeoNema.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+    <script>
+      (function () {
+        if (window.self !== window.top) {
+          document.documentElement.classList.add("hub-embed");
+        }
+      })();
+    </script>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <header class="header">
+      <div class="header-inner">
+        <div class="brand">
+          <a href="https://neonema.com/">
+            <img src="./NeoNema.png" alt="NeoNema" class="brand-main" />
+          </a>
+        </div>
+      </div>
+    </header>
+
+    <main class="container">
+      <section class="hero">
+        <p class="kicker">Fast. Private. Useful.</p>
+        <h1>JSON to CSV Converter</h1>
+        <p class="hero-copy">
+          Turn an array of JSON objects into spreadsheet rows. Each key becomes a column.
+        </p>
+      </section>
+
+      <section class="tool-card" aria-label="Convert JSON to CSV">
+        <label for="source-input">JSON input</label>
+        <textarea id="source-input" spellcheck="false" placeholder="Paste JSON or drop a .json file"></textarea>
+        <label for="file">Open a JSON file (up to 5 MB)</label>
+        <input id="file" type="file" accept=".json,application/json" />
+
+        <div class="actions">
+          <button id="convert" type="button">Convert to CSV</button>
+          <button id="example" type="button" class="ghost-btn">Try example</button>
+          <button id="clear" type="button" class="ghost-btn">Clear</button>
+        </div>
+
+        <label for="result-output">CSV output</label>
+        <textarea id="result-output" spellcheck="false" wrap="off" readonly></textarea>
+        <div class="actions">
+          <button id="download" type="button" class="ghost-btn" disabled>Download CSV</button>
+          <button id="copy" type="button" class="ghost-btn" disabled>Copy CSV</button>
+        </div>
+        <p id="status" class="status" aria-live="polite"></p>
+        <p class="tool-description">Import untrusted CSV as text. Spreadsheet apps may run cells starting with <code>=</code>, <code>+</code>, <code>-</code> or <code>@</code> as formulas.</p>
+      </section>
+
+      <section class="example">
+        <h2>How JSON becomes CSV</h2>
+        <p>Paste an array like this one and choose <strong>Convert to CSV</strong>:</p>
+        <pre id="sample">[{"name":"Ada","city":"London"},{"name":"Kai","city":"Paris, TX"}]</pre>
+        <p>The first row contains the headers. Quotes keep the comma in “Paris, TX” inside one cell.</p>
+        <pre>name,city
+Ada,London
+Kai,"Paris, TX"</pre>
+        <p>Missing keys and null values produce empty cells. Nested objects and arrays stay together as JSON in one cell. To get separate columns, move their keys to the top level first.</p>
+      </section>
+
+      <p class="privacy-note">
+        <span class="privacy-bold">Private by design.</span>
+        Conversion happens on your device. NeoNema never sees your JSON or CSV.
+      </p>
+    </main>
+
+    <footer class="footer">
+      <a href="./privacy-policy.html">Privacy Policy</a>
+      <a href="./terms.html">Terms of Service</a>
+      <a href="https://neonema.com/request.html">Request a feature</a>
+    </footer>
+
+    <script src="/json/csv.js"></script>
+    <script src="./app.js"></script>
+  </body>
+</html>

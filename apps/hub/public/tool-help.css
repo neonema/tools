@@ -1,0 +1,26 @@
+.tool-help {
+  width: 100%;
+  max-width: 760px;
+  margin: 20px auto 0;
+  color: var(--muted);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.tool-help summary {
+  color: var(--foreground);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.tool-help summary::marker {
+  color: var(--primary);
+}
+
+.tool-help ol {
+  padding-left: 1.5rem;
+}
+
+.tool-help li + li {
+  margin-top: 0.5rem;
+}

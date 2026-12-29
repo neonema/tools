@@ -1350,30 +1350,8 @@ function parseJsonRequired(input) {
   return parsed.value;
 }
 
-function escapeCsvCell(value) {
-  const raw = String(value == null ? "" : value);
-  if (/[",\n]/.test(raw)) return `"${raw.replace(/"/g, '""')}"`;
-  return raw;
-}
-
 function convertJsonToCsv(input) {
-  const value = parseJsonRequired(input);
-  const arr = Array.isArray(value) ? value : [value];
-  if (!arr.length) return { output: "" };
-  const headers = Array.from(
-    new Set(
-      arr.flatMap((item) => (item && typeof item === "object" && !Array.isArray(item) ? Object.keys(item) : ["value"]))
-    )
-  );
-  const lines = [headers.join(",")];
-  arr.forEach((item) => {
-    if (item && typeof item === "object" && !Array.isArray(item)) {
-      lines.push(headers.map((h) => escapeCsvCell(item[h])).join(","));
-    } else {
-      lines.push(headers.map((h) => (h === "value" ? escapeCsvCell(item) : "")).join(","));
-    }
-  });
-  return { output: lines.join("\n") };
+  return { output: jsonRowsToCsv(parseJsonRequired(input)) };
 }
 
 function stringifyYamlScalar(value) {

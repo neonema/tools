@@ -2,6 +2,7 @@ const localTimeEl = document.getElementById("local-time");
 const localDateEl = document.getElementById("local-date");
 const utcTimeEl = document.getElementById("utc-time");
 const utcDateEl = document.getElementById("utc-date");
+const offsetEl = document.getElementById("utc-offset");
 const dstLineEl = document.getElementById("dst-line");
 
 const timeOpts = {
@@ -52,7 +53,7 @@ function getUtcOffsetMinutes(date, timeZone) {
     Number(values.second),
   );
 
-  return (asUtc - date.getTime()) / 60000;
+  return Math.round((asUtc - date.getTime()) / 60000);
 }
 
 /**
@@ -106,6 +107,12 @@ function render(now = new Date()) {
   const utc = formatClock(now, "UTC");
   utcTimeEl.textContent = utc.time;
   utcDateEl.textContent = utc.date;
+
+  const offset = -now.getTimezoneOffset();
+  const hours = String(Math.floor(Math.abs(offset) / 60)).padStart(2, "0");
+  const minutes = String(Math.abs(offset) % 60).padStart(2, "0");
+  const label = `${timeZone} · UTC${offset < 0 ? "−" : "+"}${hours}:${minutes}`;
+  if (offsetEl.textContent !== label) offsetEl.textContent = label;
 
   const dst = getDstStatus(now, timeZone);
   if (!dst.observes) {

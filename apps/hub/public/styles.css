@@ -84,6 +84,13 @@ body > .header {
   min-height: 0;
 }
 
+.hub-main h1 {
+  margin: 0 0 12px;
+  text-align: center;
+  font-size: clamp(1rem, 2vw, 1.25rem);
+  font-weight: 600;
+}
+
 .tool-panel {
   flex: 1;
   min-height: 0;

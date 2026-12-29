@@ -3,10 +3,10 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>OpenSCAD — Edit, Preview, and Download STL | NeoNema</title>
+    <title>Online OpenSCAD Editor &amp; STL Converter | NeoNema</title>
     <meta
       name="description"
-      content="Edit an OpenSCAD script, preview the solid, and download an STL. Rendering stays in your browser."
+      content="Open a .scad file or paste OpenSCAD code, render a 3D preview and download an STL. BOSL2 and MCAD are included. Rendering runs locally in your browser."
     />
     <link rel="canonical" href="https://tools.neonema.com/openscad/" />
     <link rel="icon" type="image/png" href="./NeoNema.png" />
@@ -24,6 +24,7 @@
       })();
     </script>
     <link rel="stylesheet" href="./styles.css" />
+    <link rel="stylesheet" href="/tool-help.css" />
   </head>
   <body>
     <header class="header">
@@ -39,10 +40,10 @@
     <main class="container">
       <section class="hero">
         <p class="kicker">Fast. Private. Useful.</p>
-        <h1>OpenSCAD</h1>
+        <h1>Online OpenSCAD Editor</h1>
         <p class="hero-copy">
-          Edit a script, preview the solid, and download an STL. BOSL2 and MCAD includes work.
-          Rendering stays on this device.
+          Open a .scad file or paste a script, preview the model and download an STL.
+          BOSL2 and MCAD are included. Rendering stays on this device.
         </p>
       </section>
 
@@ -103,6 +104,16 @@
           <button id="fit-btn" type="button" class="ghost-btn" disabled>Fit view</button>
         </div>
       </section>
+
+      <details class="tool-help">
+        <summary>How do I convert an OpenSCAD script to STL?</summary>
+        <ol>
+          <li>Open a .scad file or try <code>cube([20,10,5]);</code> in the editor.</li>
+          <li>Choose <strong>Render</strong>. The example makes a box 20 units wide, 10 deep and 5 high.</li>
+          <li>Choose <strong>Download STL</strong>. STL does not store units, so check the dimensions in your slicer.</li>
+        </ol>
+        <p>If rendering reports a missing include, check its path and spelling. BOSL2 and MCAD are bundled, but files next to your script on disk aren’t loaded automatically.</p>
+      </details>
 
       <p class="privacy-note">
         <span class="privacy-bold">Private by design.</span>

@@ -3,10 +3,10 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>UTC Clock - by NeoNema</title>
+    <title>Current UTC Time, Local Time &amp; UTC Offset | NeoNema</title>
     <meta
       name="description"
-      content="Live local and UTC clocks in your browser. See your timezone offset and whether daylight saving is in effect. Private, no signup."
+      content="Compare current UTC time with your local clock, date and UTC offset. Check whether daylight saving time is in effect in your time zone."
     />
     <link rel="canonical" href="https://tools.neonema.com/utc/" />
     <link rel="icon" type="image/png" href="./NeoNema.png" />
@@ -39,9 +39,9 @@
     <main class="container">
       <section class="hero">
         <p class="kicker">Fast. Private. Useful.</p>
-        <h1>Your time vs UTC</h1>
+        <h1>Current UTC time and local time</h1>
         <p class="hero-copy">
-          Live clocks from your device. Nothing leaves your browser.
+          Compare the two clocks and check your current UTC offset. Both use your device’s time.
         </p>
       </section>
 
@@ -60,6 +60,7 @@
       </section>
 
       <section class="meta" aria-live="polite">
+        <p id="utc-offset" class="meta-line"></p>
         <p id="dst-line" class="meta-line dst-line"></p>
       </section>
 
@@ -75,6 +76,6 @@
       <a href="https://neonema.com/request.html">Request a feature</a>
     </footer>
 
-    <script src="./app.js?v=3"></script>
+    <script src="./app.js?v=4"></script>
   </body>
 </html>
