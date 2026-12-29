@@ -262,10 +262,34 @@ body {
 }
 
 .pdf-box-move,
-.pdf-box-remove {
+.pdf-box-remove,
+.pdf-box-redact {
   background: #18211d;
   color: #ffffff;
   border: 1px solid #25322d;
+}
+
+.box-redact-line {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  box-sizing: border-box;
+  padding: 2px 4px;
+  overflow: hidden;
+  white-space: pre-wrap;
+  background: #ffffff;
+  color: #141414;
+  font-family: Helvetica, Arial, sans-serif;
+  line-height: 1.2;
+  cursor: text;
+}
+
+.box-redact-mark,
+.text-redact-mark {
+  display: inline-block;
+  background: #000000;
+  height: 1.05em;
+  vertical-align: -0.12em;
 }
 
 .pdf-box-resize {
@@ -337,6 +361,41 @@ body {
   -webkit-text-fill-color: transparent;
 }
 
+/* The caret and selection drawn over the page's own letters. */
+.text-edit[data-aligned] .text-edit-input {
+  caret-color: transparent;
+}
+
+.text-edit[data-aligned] .text-edit-input::selection {
+  background: transparent;
+}
+
+.text-caret {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 1;
+  width: 1px;
+  background: currentColor;
+  pointer-events: none;
+  animation: text-caret-blink 1s steps(1) infinite;
+}
+
+.text-caret.is-range {
+  background: color-mix(in srgb, var(--primary) 38%, transparent);
+  animation: none;
+}
+
+.text-caret[hidden] {
+  display: none;
+}
+
+@keyframes text-caret-blink {
+  50% {
+    opacity: 0;
+  }
+}
+
 .text-edit[data-save="missing"] .text-edit-input,
 .text-edit[data-save="unsupported"] .text-edit-input {
   outline-color: #f07178;
@@ -373,10 +432,86 @@ body {
 }
 
 .text-edit:hover .pdf-box-bar,
-.text-edit:focus-within .pdf-box-bar {
+.text-edit:focus-within .pdf-box-bar,
+.text-edit[data-selected] .pdf-box-bar {
   display: flex;
 }
 
+/* After a redaction the controls stay away until that box is selected again. */
+.text-edit[data-redacted]:hover .pdf-box-bar,
+.text-edit[data-redacted]:focus-within .pdf-box-bar {
+  display: none;
+}
+
+.text-edit[data-redacted][data-selected] .pdf-box-bar {
+  display: flex;
+}
+
+.text-redact-line {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  white-space: pre;
+  cursor: text;
+}
+
+.text-edit[data-selected] .text-redact-line {
+  outline: 1px dashed color-mix(in srgb, var(--primary) 70%, transparent);
+}
+
+.pdf-box[data-redacted] .pdf-box-bar,
+.pdf-box[data-redacted] .pdf-box-resize {
+  display: none;
+}
+
+.pdf-box[data-redacted][data-selected] .pdf-box-bar {
+  display: flex;
+}
+
+.pdf-box[data-redacted][data-selected] .pdf-box-resize {
+  display: block;
+}
+
+.text-edit[data-live] .text-redact-keep {
+  color: transparent;
+}
+
+.text-edit[data-live] .text-redact-mark {
+  background: transparent;
+}
+
+/* Text selected by dragging across several parts of the page. */
+.overlays.is-dragging,
+.overlays.is-dragging * {
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: text;
+}
+
+.drag-select {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  pointer-events: none;
+}
+
+.drag-hit {
+  position: absolute;
+  background: color-mix(in srgb, var(--primary) 38%, transparent);
+}
+
+.drag-area {
+  position: absolute;
+  border: 1px dashed var(--primary);
+  background: color-mix(in srgb, var(--primary) 10%, transparent);
+}
+
+.drag-bar {
+  pointer-events: auto;
+}
+
+.drag-bar button,
 .text-edit button {
   padding: 2px 8px;
   min-height: 26px;

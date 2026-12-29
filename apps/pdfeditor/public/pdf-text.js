@@ -682,8 +682,13 @@
     if (font.encoder) return font.encoder;
     const map = new Map();
     if (font.toUnicode) {
+      const seen = seenCodes || new Set();
       for (const [code, text] of font.toUnicode) {
-        if (text.length === 1 && !map.has(text)) map.set(text, code);
+        if (text.length !== 1) continue;
+        // Code 0 of a CID font is the missing-letter box, even when ToUnicode calls it a space.
+        if (font.twoByte && code === 0) continue;
+        // When several codes stand for one letter, the one the page already draws is used.
+        if (!map.has(text) || (seen.has(code) && !seen.has(map.get(text)))) map.set(text, code);
       }
     }
     if (!font.twoByte && font.winAnsi) {
@@ -1508,18 +1513,11 @@
 
   const sameLetter = (a, b) => a === b || (/\s/.test(a) && /\s/.test(b));
 
-  // Only the part of a run that changed is laid out again. The run's glyphs are paired with the
-  // letters of its original text (spaces between glyphs are often only a move, with no glyph);
-  // the letters the old and new text share at the start and the end keep their glyphs and their
-  // exact original advances, gaps included, so they stay where they were, and only the middle is
-  // written fresh. The letters after it move by however much wider or narrower the middle is.
-  // Returns { before, middle, after, anchor }, where before and after are parts and middle is the
-  // new text between them, or null when the glyphs can't be paired with the text (the whole run is
-  // then written fresh).
-  function keepUnchanged(matched, original, text, first) {
+  // Pairs a run's glyphs with the letters of its original text. Spaces between glyphs are often
+  // only a move, with no glyph. Returns null when a letter has no glyph or a glyph is left over.
+  function pairGlyphs(matched, original) {
     if (typeof original !== "string") return null;
     const old = Array.from(original);
-    const now = Array.from(text);
     const letters = matched.map(glyphLetter);
     const owner = [];
     let next = 0;
@@ -1529,6 +1527,59 @@
       else return null;
     }
     if (next !== matched.length) return null;
+    return { old, owner };
+  }
+
+  // Pairs glyphs with a run's text for redaction. A ligature is one glyph for several letters,
+  // so each of those letters is owned by that glyph. Owners are indexed like the string itself,
+  // as redaction spans are. Whitespace glyphs the viewer left out of the text are skipped.
+  function pairRedactionGlyphs(matched, original) {
+    if (typeof original !== "string") return null;
+    const owner = new Array(original.length).fill(-1);
+    const forms = (letter) => {
+      const list = [letter];
+      for (const form of [letter.normalize("NFC"), letter.normalize("NFKC")]) if (!list.includes(form)) list.push(form);
+      return list;
+    };
+    const fits = (at, text) => {
+      if (at + text.length > original.length) return false;
+      for (let k = 0; k < text.length; k += 1) if (!sameLetter(text[k], original[at + k])) return false;
+      return true;
+    };
+    let at = 0;
+    for (let index = 0; index < matched.length; index += 1) {
+      const letter = glyphLetter(matched[index]);
+      if (!letter) return null;
+      const options = forms(letter);
+      let found = options.find((text) => fits(at, text));
+      while (!found && at < original.length && /\s/.test(original[at])) {
+        at += 1;
+        found = options.find((text) => fits(at, text));
+      }
+      if (!found) {
+        if (/^\s+$/.test(letter)) continue;
+        return null;
+      }
+      owner.fill(index, at, at + found.length);
+      at += found.length;
+    }
+    if (original.slice(at).trim()) return null;
+    return { owner };
+  }
+
+  // Only the part of a run that changed is laid out again. The run's glyphs are paired with the
+  // letters of its original text (spaces between glyphs are often only a move, with no glyph);
+  // the letters the old and new text share at the start and the end keep their glyphs and their
+  // exact original advances, gaps included, so they stay where they were, and only the middle is
+  // written fresh. The letters after it move by however much wider or narrower the middle is.
+  // Returns { before, middle, after, anchor }, where before and after are parts and middle is the
+  // new text between them, or null when the glyphs can't be paired with the text (the whole run is
+  // then written fresh).
+  function keepUnchanged(matched, original, text, first) {
+    const paired = pairGlyphs(matched, original);
+    if (!paired) return null;
+    const { old, owner } = paired;
+    const now = Array.from(text);
     const { size, rise } = first.state;
     if (matched.some((glyph) => glyph.state.size !== size || glyph.state.rise !== rise)) return null;
 
@@ -1595,12 +1646,100 @@
     return { before, middle: now.slice(start, now.length - tail).join(""), after, anchor };
   }
 
+  function mergedSpans(edit) {
+    const text = edit.original || "";
+    const spans = [];
+    for (const span of edit.redactions || []) {
+      const start = Math.max(0, Math.min(text.length, Number(span.start) || 0));
+      const end = Math.max(start, Math.min(text.length, Number(span.end) || 0));
+      if (end > start) spans.push({ start, end });
+    }
+    spans.sort((a, b) => a.start - b.start || a.end - b.end);
+    const merged = [];
+    for (const span of spans) {
+      const last = merged[merged.length - 1];
+      if (last && span.start <= last.end) last.end = Math.max(last.end, span.end);
+      else merged.push({ start: span.start, end: span.end });
+    }
+    return merged;
+  }
+
+  function coversAllText(text, spans) {
+    const chars = (text || "").split("");
+    if (!chars.length) return false;
+    return chars.every((ch, index) => /\s/.test(ch) || spans.some((span) => index >= span.start && index < span.end));
+  }
+
+  function glyphEdgeBefore(matched, owner, index) {
+    for (let i = index - 1; i >= 0; i -= 1) {
+      if (owner[i] >= 0) return Math.max(matched[owner[i]].x, matched[owner[i]].end);
+    }
+    return null;
+  }
+
+  function glyphEdgeAfter(matched, owner, index) {
+    for (let i = index; i < owner.length; i += 1) {
+      if (owner[i] >= 0) return Math.min(matched[owner[i]].x, matched[owner[i]].end);
+    }
+    return null;
+  }
+
+  // A black box in page space covering the glyphs of one redacted span, plus any spaces in that
+  // span. A small pad covers antialiasing without swallowing the neighbouring letter.
+  function rectForSpan(matched, owner, span) {
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let baseline = null;
+    let size = 0;
+    let first = -1;
+    let last = -1;
+    for (let i = span.start; i < span.end && i < owner.length; i += 1) {
+      if (owner[i] < 0) continue;
+      const glyph = matched[owner[i]];
+      minX = Math.min(minX, glyph.x, glyph.end);
+      maxX = Math.max(maxX, glyph.x, glyph.end);
+      if (baseline === null) baseline = glyph.y;
+      size = Math.max(size, glyph.state.size || 0);
+      if (first < 0) first = i;
+      last = i;
+    }
+    if (first < 0 || !(size > 0) || baseline === null) return null;
+    if (span.start < first) {
+      const edge = glyphEdgeBefore(matched, owner, span.start);
+      if (edge !== null) minX = Math.min(minX, edge);
+    }
+    if (last + 1 < span.end) {
+      const edge = glyphEdgeAfter(matched, owner, span.end);
+      if (edge !== null) maxX = Math.max(maxX, edge);
+    }
+    const pad = Math.max(0.35, size * 0.03);
+    return { x: minX - pad, y: baseline - size * 0.28, width: Math.max(0.5, maxX - minX + pad * 2), height: size * 1.22 };
+  }
+
+  function rectForGlyphs(glyphs) {
+    if (!glyphs.length) return null;
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let baseline = glyphs[0].y;
+    let size = 0;
+    for (const glyph of glyphs) {
+      minX = Math.min(minX, glyph.x, glyph.end);
+      maxX = Math.max(maxX, glyph.x, glyph.end);
+      baseline = Math.min(baseline, glyph.y);
+      size = Math.max(size, glyph.state.size || 0);
+    }
+    if (!(size > 0)) return null;
+    const pad = Math.max(0.35, size * 0.03);
+    return { x: minX - pad, y: baseline - size * 0.28, width: Math.max(0.5, maxX - minX + pad * 2), height: size * 1.22 };
+  }
+
   // Applies text edits to one page. The edited glyphs are deleted from whichever stream holds them:
   // the page, or a form XObject it draws (a private copy of that form is made for this spot, so the
   // form's other uses are untouched). Each edit gets a result: "replaced" (new text written in the
   // original font), "removed" (original deleted; the caller draws the new text in a standard font),
-  // or "missing" (the text couldn't be found in a stream this can rewrite). The streams that held
-  // the old text are left unreferenced, and the caller deletes unreferenced objects before saving.
+  // "redacted" (the chosen letters are deleted and `redactions` holds the black boxes to draw over
+  // them), or "missing" (the text couldn't be found in a stream this can rewrite). The streams that
+  // held the old text are left unreferenced, and the caller deletes unreferenced objects before saving.
   function editPage(L, doc, page, edits, options) {
     const results = new Map(edits.map((edit) => [edit, "missing"]));
     const colors = new Map();
@@ -1615,7 +1754,8 @@
     const restricted = new Set();
     // Per edit, the weight and slant of the run's font, for drawing it in a standard font.
     const styles = new Map();
-    const outcome = (changed) => ({ results, colors, styles, borrowed, standardLetters, libraryLetters, librarySimilar, libraryFamilies, restricted, changed });
+    const redactionRects = new Map();
+    const outcome = (changed) => ({ results, colors, styles, borrowed, standardLetters, libraryLetters, librarySimilar, libraryFamilies, restricted, redactions: redactionRects, changed });
     const source = pageContentString(L, doc, page);
     if (!source) return outcome(false);
     const ops = parseOps(source);
@@ -1723,6 +1863,41 @@
     for (const edit of edits) {
       const matched = glyphsOfRun(glyphs, edit).filter((glyph) => !removed.has(glyph));
       if (!matched.length) continue;
+      const spans = mergedSpans(edit);
+      if (spans.length) {
+        // Redaction deletes only the chosen letters. The letters around them stay where they
+        // were, and the caller paints a black box over each gap. The new text is not written:
+        // a redacted run is not also a rewrite.
+        const paired = pairRedactionGlyphs(matched, edit.original || "");
+        const rects = [];
+        let took = false;
+        if (paired) {
+          for (const span of spans) {
+            let any = false;
+            for (let i = span.start; i < span.end && i < paired.owner.length; i += 1) {
+              if (paired.owner[i] < 0) continue;
+              const glyph = matched[paired.owner[i]];
+              if (!removed.has(glyph)) {
+                removed.add(glyph);
+                any = true;
+              }
+            }
+            const rect = rectForSpan(matched, paired.owner, span);
+            if (rect) rects.push(rect);
+            if (any) took = true;
+          }
+        } else if (coversAllText(edit.original || "", spans)) {
+          for (const glyph of matched) removed.add(glyph);
+          const rect = rectForGlyphs(matched);
+          if (rect) rects.push(rect);
+          took = true;
+        }
+        if (took) {
+          redactionRects.set(edit, rects);
+          results.set(edit, "redacted");
+        }
+        continue;
+      }
       matched.forEach((glyph) => removed.add(glyph));
       const first = matched[0];
       colors.set(edit, first.state.fill.map((value) => Math.min(1, Math.max(0, value))));
@@ -1875,6 +2050,57 @@
     return glyphs.map((glyph) => ({ letter: glyphLetter(glyph), x: glyph.x, end: glyph.end, y: glyph.y, fontKey: glyph.state.fontKey }));
   }
 
+  // Where each letter of each run starts and ends on the page, from the glyphs themselves.
+  // Returns a Map from run to an array of text.length + 1 x positions; runs that can't be paired
+  // are left out.
+  // With options.open, a run may be longer or shorter than its width, and glyphs after its text
+  // are ignored.
+  function letterEdges(L, doc, page, runs, options = {}) {
+    const out = new Map();
+    const source = pageContentString(L, doc, page);
+    if (!source || !page.node.Resources()) return out;
+    const ops = parseOps(source);
+    const context = resourceContext(L, doc, page.node.Resources(), { fonts: new Map(), forms: new Map() });
+    const { glyphs } = layoutGlyphs(ops, context.fontFor, { xobjectFor: context.xobjectFor, level: { depth: 0, ops, source } });
+    for (const run of runs) {
+      let matched = glyphsOfRun(glyphs, options.open ? { ...run, width: Infinity } : run);
+      let paired = null;
+      if (options.open) {
+        matched.sort((a, b) => a.x - b.x);
+        const wanted = run.text.replace(/\s/g, "").length;
+        let count = 0;
+        let used = 0;
+        while (used < matched.length && count < wanted) count += (glyphLetter(matched[used++]) || "?").replace(/\s/g, "").length;
+        matched = matched.slice(0, used);
+      }
+      paired = matched.length ? pairRedactionGlyphs(matched, run.text) : null;
+      if (!paired) continue;
+      const { owner } = paired;
+      const edges = new Array(owner.length + 1);
+      let i = 0;
+      let x = run.x;
+      while (i < owner.length) {
+        const at = owner[i];
+        let j = i + 1;
+        while (j < owner.length && owner[j] === at) j += 1;
+        let from = x;
+        let to = x;
+        if (at >= 0) {
+          from = Math.min(matched[at].x, matched[at].end);
+          to = Math.max(matched[at].x, matched[at].end);
+        } else if (j < owner.length) {
+          to = Math.min(matched[owner[j]].x, matched[owner[j]].end);
+        } else to = options.open ? from + run.fontSize * 0.25 * (j - i) : Math.max(from, run.x + run.width);
+        for (let k = i; k < j; k += 1) edges[k] = from + ((to - from) * (k - i)) / (j - i);
+        x = to;
+        i = j;
+      }
+      edges[owner.length] = x;
+      out.set(run, edges);
+    }
+    return out;
+  }
+
   // The fonts a page draws text in whose letters can run out (subsets, and fonts that don't allow
   // new text), as the font library sees them (libraryInfo), so their free fonts can be chosen and
   // downloaded as soon as the PDF is opened.
@@ -1892,15 +2118,159 @@
     return out;
   }
 
+  const STANDARD_FONT_KEYS = {
+    Helvetica: "Helvetica",
+    "Helvetica-Bold": "HelveticaBold",
+    "Helvetica-Oblique": "HelveticaOblique",
+    "Helvetica-BoldOblique": "HelveticaBoldOblique",
+    "Times-Roman": "TimesRoman",
+    "Times-Bold": "TimesRomanBold",
+    "Times-Italic": "TimesRomanItalic",
+    "Times-BoldItalic": "TimesRomanBoldItalic",
+    Courier: "Courier",
+    "Courier-Bold": "CourierBold",
+    "Courier-Oblique": "CourierOblique",
+    "Courier-BoldOblique": "CourierBoldOblique",
+  };
+
+  function standardWidth(L, fontName, text, size) {
+    const key = STANDARD_FONT_KEYS[fontName] || "Helvetica";
+    try {
+      return L.StandardFontEmbedder.for(L.StandardFonts[key]).widthOfTextAtSize(text, size);
+    } catch {
+      return null;
+    }
+  }
+
+  // One line of a text field, with the redacted letters replaced by a gap of the same width so
+  // the rest of the line stays put. `boxes` are the gaps, in the line's own coordinates.
+  function rewriteShownLine(line, spans, fontSize, widthOf) {
+    const items = [];
+    const boxes = [];
+    let cursor = 0;
+    const width = (text) => widthOf(text, fontSize);
+    for (const span of spans) {
+      if (span.start > cursor) items.push(hexString(line.slice(cursor, span.start)));
+      const chunk = line.slice(span.start, span.end);
+      const gap = width(chunk);
+      if (gap > 0) {
+        items.push(formatNumber((-(gap / fontSize) * 1000)));
+        boxes.push({ x: width(line.slice(0, span.start)), width: gap });
+      }
+      cursor = span.end;
+    }
+    if (cursor < line.length) items.push(hexString(line.slice(cursor)));
+    return { text: items.length ? `[${items.join(" ")}] TJ` : "[] TJ", boxes };
+  }
+
+  function appearanceStillHas(content, text) {
+    const chunk = String(text || "").replace(/\s+/g, "");
+    if (!chunk) return false;
+    for (const op of parseOps(content)) {
+      if (op.op !== "Tj" && op.op !== "TJ" && op.op !== "'" && op.op !== '"') continue;
+      const shown = op.args.filter((arg) => arg.t === "str").map((arg) => arg.v).join("");
+      if (shown.includes(chunk)) return true;
+    }
+    return false;
+  }
+
+  // Removes redacted letters from a text field's appearance (the stream pdf-lib just drew from
+  // the field's full text) and appends a black rectangle over each gap. Returns false when the
+  // stream can't be rewritten; the caller must not save, because the words would remain.
+  function redactFieldAppearance(L, doc, widget, original, spans) {
+    const ap = widget && lookup(L, widget.dict, "AP");
+    const normal = ap && lookup(L, ap, "N");
+    const source = streamText(L, normal);
+    if (!source || !normal || !normal.dict) return false;
+    const ranges = [];
+    for (const span of spans || []) {
+      const start = Math.max(0, Number(span.start) || 0);
+      const end = Math.max(start, Number(span.end) || 0);
+      if (end > start) ranges.push({ start, end });
+    }
+    ranges.sort((a, b) => a.start - b.start || a.end - b.end);
+    const merged = [];
+    for (const span of ranges) {
+      const last = merged[merged.length - 1];
+      if (last && span.start <= last.end) last.end = Math.max(last.end, span.end);
+      else merged.push({ start: span.start, end: span.end });
+    }
+    if (!merged.length) return false;
+    const lines = String(original).split(/\r?\n/);
+    const lineStarts = [];
+    let offset = 0;
+    for (const line of lines) {
+      lineStarts.push(offset);
+      offset += line.length + 1;
+    }
+    const replacements = [];
+    const paints = [];
+    let fontName = "Helvetica";
+    let fontSize = 12;
+    let tm = null;
+    let lineIndex = 0;
+    let painted = false;
+    for (const op of parseOps(source)) {
+      if (op.op === "Tf") {
+        const name = op.args.find((arg) => arg.t === "name");
+        const size = [...op.args].reverse().find((arg) => arg.t === "num");
+        if (name) fontName = name.v;
+        if (size && size.v > 0) fontSize = size.v;
+      } else if (op.op === "Tm" && op.args.length >= 6 && op.args.every((arg) => arg.t === "num")) {
+        tm = op.args.map((arg) => arg.v);
+      } else if (op.op === "Tj" || op.op === "TJ" || op.op === "'" || op.op === '"') {
+        if (lineIndex >= lines.length) return false;
+        const line = lines[lineIndex];
+        const lineStart = lineStarts[lineIndex];
+        lineIndex += 1;
+        const local = [];
+        for (const span of merged) {
+          const start = Math.max(0, span.start - lineStart);
+          const end = Math.min(line.length, span.end - lineStart);
+          if (end > start) local.push({ start, end });
+        }
+        if (!local.length) continue;
+        const shown = op.args.filter((arg) => arg.t === "str").map((arg) => arg.v).join("");
+        if (shown !== line || !tm) return false;
+        const widthOf = (text, size) => standardWidth(L, fontName, text, size);
+        if (widthOf(line.slice(local[0].start, local[0].end), fontSize) === null) return false;
+        const rewritten = rewriteShownLine(line, local, fontSize, widthOf);
+        replacements.push({ start: op.start, end: op.end, text: rewritten.text });
+        const x0 = tm[4];
+        const y0 = tm[5];
+        const height = fontSize * 1.22;
+        for (const box of rewritten.boxes) {
+          paints.push(`0 0 0 rg ${[x0 + box.x, y0 - fontSize * 0.28, Math.max(box.width, 0.5), height].map(formatNumber).join(" ")} re f`);
+        }
+        painted = true;
+      }
+    }
+    if (!painted) return false;
+    let output = splice(source, replacements);
+    if (paints.length) output += `\n${paints.join("\n")}\n`;
+    for (const span of merged) {
+      if (appearanceStillHas(output, String(original).slice(span.start, span.end))) return false;
+    }
+    const entries = {};
+    for (const [key, value] of normal.dict.entries()) {
+      const name = nameOf(key);
+      if (name !== "Length" && name !== "Filter" && name !== "DecodeParms") entries[name] = value;
+    }
+    ap.set(L.PDFName.of("N"), doc.context.register(doc.context.flateStream(stringToBytes(output), entries)));
+    return true;
+  }
+
   globalThis.PdfText = {
     lex,
     parseOps,
     parseToUnicode,
     layoutGlyphs,
     pageGlyphs,
+    letterEdges,
     pageFontInfos,
     editPage,
     scrubPage,
+    redactFieldAppearance,
     decodePdfText,
     winAnsiChar,
     readTrueType,

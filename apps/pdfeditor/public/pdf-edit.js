@@ -160,8 +160,145 @@
     return bold && italic ? "HelveticaBoldOblique" : bold ? "HelveticaBold" : italic ? "HelveticaOblique" : "Helvetica";
   }
 
+  function mergeRanges(ranges) {
+    const spans = [];
+    for (const span of ranges || []) {
+      const start = Number(span.start) || 0;
+      const end = Number(span.end) || 0;
+      if (end > start) spans.push({ start, end });
+    }
+    spans.sort((a, b) => a.start - b.start || a.end - b.end);
+    const merged = [];
+    for (const span of spans) {
+      const last = merged[merged.length - 1];
+      if (last && span.start <= last.end) last.end = Math.max(last.end, span.end);
+      else merged.push({ start: span.start, end: span.end });
+    }
+    return merged;
+  }
+
+  // The original text with each redacted span removed. Indices are into `original`.
+  function textWithoutRanges(original, ranges) {
+    const text = original || "";
+    const spans = mergeRanges(ranges).filter((span) => span.start < text.length);
+    let out = "";
+    let cursor = 0;
+    for (const span of spans) {
+      out += text.slice(cursor, span.start);
+      cursor = Math.min(text.length, span.end);
+    }
+    return out + text.slice(cursor);
+  }
+
+  // The ranges left after taking one span out of them. Pieces left holding only spaces are dropped.
+  function subtractRange(original, ranges, cut) {
+    const left = [];
+    for (const span of mergeRanges(ranges)) {
+      if (span.end <= cut.start || span.start >= cut.end) {
+        left.push(span);
+        continue;
+      }
+      if (span.start < cut.start) left.push({ start: span.start, end: cut.start });
+      if (span.end > cut.end) left.push({ start: cut.end, end: span.end });
+    }
+    return left.filter((span) => (original || "").slice(span.start, span.end).trim());
+  }
+
+  // Groups a page's runs into lines, top to bottom, each line left to right.
+  function readingLines(runs) {
+    const sorted = [...runs].sort((a, b) => b.baseline - a.baseline || a.x - b.x);
+    const lines = [];
+    for (const run of sorted) {
+      const line = lines[lines.length - 1];
+      if (line && Math.abs(line.baseline - run.baseline) <= Math.min(line.size, run.fontSize) * 0.5) line.runs.push(run);
+      else lines.push({ baseline: run.baseline, size: run.fontSize, runs: [run] });
+    }
+    for (const line of lines) line.runs.sort((a, b) => a.x - b.x);
+    return lines;
+  }
+
+  // The letter boundary nearest x. edges holds x positions for each boundary of the text.
+  function boundaryAt(edges, x) {
+    let best = 0;
+    for (let i = 1; i < edges.length; i += 1) if (Math.abs(edges[i] - x) < Math.abs(edges[best] - x)) best = i;
+    return best;
+  }
+
+  function caretAt(lines, point, edgesOf) {
+    let row = 0;
+    let distance = Infinity;
+    lines.forEach((line, index) => {
+      const top = line.baseline + line.size;
+      const bottom = line.baseline - line.size * 0.28;
+      const away = point.y > top ? point.y - top : point.y < bottom ? bottom - point.y : 0;
+      if (away < distance) {
+        distance = away;
+        row = index;
+      }
+    });
+    const runs = lines[row].runs;
+    for (let column = 0; column < runs.length; column += 1) {
+      const edges = edgesOf(runs[column]);
+      if (point.x <= edges[edges.length - 1]) return { row, column, index: boundaryAt(edges, point.x) };
+    }
+    const column = runs.length - 1;
+    return { row, column, index: runs[column].text.length };
+  }
+
+  // Text between two points in reading order, as [{ run, start, end }].
+  function selectBetween(runs, from, to, edgesOf) {
+    const lines = readingLines(runs);
+    if (!lines.length) return [];
+    let a = caretAt(lines, from, edgesOf);
+    let b = caretAt(lines, to, edgesOf);
+    const order = (c) => [c.row, c.column, c.index];
+    const [pa, pb] = [order(a), order(b)];
+    const flip = pa[0] - pb[0] || pa[1] - pb[1] || pa[2] - pb[2];
+    if (flip > 0) [a, b] = [b, a];
+    const parts = [];
+    for (let row = a.row; row <= b.row; row += 1) {
+      lines[row].runs.forEach((run, column) => {
+        if (row === a.row && column < a.column) return;
+        if (row === b.row && column > b.column) return;
+        const start = row === a.row && column === a.column ? a.index : 0;
+        const end = row === b.row && column === b.column ? b.index : run.text.length;
+        if (end > start) parts.push({ run, start, end });
+      });
+    }
+    return parts;
+  }
+
+  // Letters whose middle falls inside a rectangle, as [{ run, start, end }].
+  function selectInside(runs, rect, edgesOf) {
+    const parts = [];
+    for (const line of readingLines(runs)) {
+      for (const run of line.runs) {
+        const middle = run.baseline + run.fontSize * 0.35;
+        if (middle < rect.y || middle > rect.y + rect.height) continue;
+        const edges = edgesOf(run);
+        let start = -1;
+        let end = -1;
+        for (let i = 0; i < run.text.length; i += 1) {
+          const center = (edges[i] + edges[i + 1]) / 2;
+          if (center < rect.x || center > rect.x + rect.width) continue;
+          if (start < 0) start = i;
+          end = i + 1;
+        }
+        if (start >= 0) parts.push({ run, start, end });
+      }
+    }
+    return parts;
+  }
+
+  async function letterEdges(bytes, pageIndex, runs) {
+    if (!globalThis.PdfText) return new Map();
+    const doc = await previewSource(bytes);
+    const page = doc.getPages()[pageIndex];
+    return page ? globalThis.PdfText.letterEdges(lib(), doc, page, runs) : new Map();
+  }
+
   function changedTextEdits(textEdits) {
-    return (textEdits || []).filter((edit) => (edit.text || "") !== (edit.original || ""));
+    return (textEdits || []).filter((edit) => (edit.text || "") !== (edit.original || "") || (edit.redactions && edit.redactions.length));
   }
 
   function hasChanges(originalBoxes, boxes, textEdits, images) {
@@ -175,7 +312,7 @@
       if (box.added) return true;
       const original = originalByKey.get(key);
       if (!original) return true;
-      if ((original.text || "") !== (box.text || "")) return true;
+      if ((original.text || "") !== (box.text || "") || (box.redactions && box.redactions.length)) return true;
       if (rectsDiffer(original, box)) return true;
     }
     for (const original of originalBoxes) {
@@ -215,7 +352,7 @@
     const pages = pageCount === 1 ? "1 page" : `${pageCount} pages`;
     let message =
       boxCount === 0
-        ? `${fileName} is ready. Click any text to change it, or add an image.`
+        ? `${fileName} is ready. Click any text to change it, select text and choose Redact to black it out, or add an image.`
         : `${fileName} is ready. ${boxCount === 1 ? "1 text box" : `${boxCount} text boxes`} across ${pages}.`;
     if (skipped > 0) message += " Password fields and file fields were left unchanged.";
     if (hasSignature) {
@@ -351,6 +488,7 @@
     const libraryFamilies = new Map();
     const restricted = new Set();
     const styles = new Map();
+    const redactions = new Map();
     const byPage = new Map();
     // A letter no font of the run's typeface has is drawn in the closest standard font.
     const pageOptions = { ...options, standardFontName };
@@ -377,6 +515,7 @@
       if (outcome.librarySimilar) for (const edit of outcome.librarySimilar) librarySimilar.add(edit);
       if (outcome.libraryFamilies) for (const [edit, names] of outcome.libraryFamilies) libraryFamilies.set(edit, names);
       if (outcome.restricted) for (const edit of outcome.restricted) restricted.add(edit);
+      if (outcome.redactions) for (const [edit, rects] of outcome.redactions) redactions.set(edit, rects);
     }
     results.colors = colors;
     results.styles = styles;
@@ -386,7 +525,28 @@
     results.librarySimilar = librarySimilar;
     results.libraryFamilies = libraryFamilies;
     results.restricted = restricted;
+    results.redactions = redactions;
     return results;
+  }
+
+  // Black boxes over redacted page text, drawn after the letters themselves are gone.
+  function drawRedactions(pdfLib, pages, results) {
+    if (!results || !results.redactions) return;
+    for (const [edit, rects] of results.redactions) {
+      const page = pages[edit.pageIndex];
+      if (!page) continue;
+      for (const rect of rects || []) {
+        if (!(rect.width > 0) || !(rect.height > 0)) continue;
+        page.drawRectangle({
+          x: rect.x,
+          y: rect.y,
+          width: rect.width,
+          height: rect.height,
+          color: pdfLib.rgb(0, 0, 0),
+          borderWidth: 0,
+        });
+      }
+    }
   }
 
   // Letters no font in the PDF has can come from the site's free font library (font-library.js).
@@ -450,7 +610,8 @@
     const results = rewritePageText(pdfLib, doc, pages, [...local.keys()], await withLibrary(pdfLib, doc, pages, [...local.keys()]));
     const applied = new Set();
     for (const [copy, edit] of local) {
-      const result = (copy.text || "") === (copy.original || "") ? "replaced" : results.get(copy) || "missing";
+      const unchanged = (copy.text || "") === (copy.original || "") && !(copy.redactions && copy.redactions.length);
+      const result = unchanged ? "replaced" : results.get(copy) || "missing";
       if (result === "missing") continue;
       if (result === "removed") {
         try {
@@ -463,12 +624,26 @@
       }
       applied.add(edit);
     }
-    if ([...local.keys()].some((copy) => results.get(copy) === "missing" && (copy.text || "") !== (copy.original || ""))) {
+    if ([...local.keys()].some((copy) => results.get(copy) === "missing" && ((copy.text || "") !== (copy.original || "") || (copy.redactions && copy.redactions.length)))) {
       // Rewriting is per page, so a page with an edit that can't be drawn is rewritten without it.
       return previewPage(bytes, pageIndex, edits.filter((edit) => applied.has(edit)));
     }
     await drawInStandardFonts(pdfLib, doc, pages, [...local.keys()], results);
-    return { bytes: await doc.save(), applied };
+    drawRedactions(pdfLib, pages, results);
+    dropUnreachable(pdfLib, doc);
+    const saved = await doc.save();
+    const edges = new Map();
+    const typed = [...local].filter(([copy, edit]) => applied.has(edit) && copy.text && !(copy.redactions && copy.redactions.length));
+    if (typed.length && globalThis.PdfText) {
+      try {
+        const reread = await pdfLib.PDFDocument.load(saved.slice(0), { updateMetadata: false });
+        const found = globalThis.PdfText.letterEdges(pdfLib, reread, reread.getPages()[0], typed.map(([copy]) => copy), { open: true });
+        for (const [copy, edit] of typed) if (found.has(copy)) edges.set(edit, found.get(copy));
+      } catch {
+        /* Without positions the input keeps its own caret. */
+      }
+    }
+    return { bytes: saved, applied, edges };
   }
 
   // When a PDF is opened, its fonts are read once: for each font whose letters can run out (a
@@ -511,7 +686,8 @@
   }
 
   // Says how an edit will be saved: "replaced" (in the original font), "removed" (some letters are
-  // not in the original font, so a standard font is used), or "missing".
+  // not in the original font, so a standard font is used), "redacted" (the letters are deleted and
+  // covered with a black box), or "missing".
   async function previewTextEdit(bytes, edit) {
     return (await previewTextEdits(bytes, [edit])).get(edit) || "missing";
   }
@@ -521,8 +697,8 @@
   // the same typeface elsewhere in the PDF), "library" (some letters from a free copy of the same
   // family), "similar" (some letters from a free font matched to it), "protected" (the PDF's font
   // doesn't allow new text, so the new letters come from a free font), "mixed" (some letters in a
-  // standard font), "removed" (needs a standard font), "missing" (can't be removed from the file),
-  // or "unsupported" (no font can draw it).
+  // standard font), "removed" (needs a standard font), "redacted" (letters deleted and covered),
+  // "missing" (can't be removed from the file), or "unsupported" (no font can draw it).
   async function previewTextEdits(bytes, edits) {
     const pdfLib = lib();
     const modes = new Map();
@@ -536,7 +712,12 @@
       return modes;
     }
     for (const edit of edits) {
-      let result = (edit.text || "") === (edit.original || "") ? "replaced" : results.get(edit) || "missing";
+      const unchanged = (edit.text || "") === (edit.original || "") && !(edit.redactions && edit.redactions.length);
+      let result = unchanged ? "replaced" : results.get(edit) || "missing";
+      if (result === "redacted") {
+        modes.set(edit, "redacted");
+        continue;
+      }
       if (result === "replaced" && results.standardLetters.has(edit)) result = "mixed";
       else if (result === "replaced" && results.restricted.has(edit)) result = "protected";
       else if (result === "replaced" && results.librarySimilar.has(edit)) result = "similar";
@@ -683,6 +864,55 @@
     }
   }
 
+  // Text-box redaction. The appearance is drawn from the text as it was when the redaction was
+  // made, so the black box lands on those letters; then those letters are removed from the
+  // appearance and from the field value. Every widget of the field is rewritten, because they
+  // share one value. A failure throws: saving would leave the words in the appearance.
+  async function redactFields(pdfLib, doc, form, originalBoxes, boxes) {
+    const groups = new Map();
+    for (const box of boxes) {
+      if (!box.redactions || !box.redactions.length) continue;
+      if (!groups.has(box.name)) {
+        const original = originalBoxes.find((item) => item.name === box.name);
+        groups.set(box.name, {
+          source: box.sourceText ?? (original ? original.text || "" : box.text || ""),
+          cleaned: box.text || "",
+          ranges: [],
+        });
+      }
+      groups.get(box.name).ranges.push(...box.redactions);
+    }
+    if (!groups.size) return;
+    for (const [name, group] of groups) {
+      let field;
+      try {
+        field = form.getTextField(name);
+      } catch {
+        throw editError("That text box couldn't be redacted.", "trace");
+      }
+      if (field.isReadOnly()) field.disableReadOnly();
+      field.setText(group.source);
+      group.field = field;
+    }
+    form.updateFieldAppearances();
+    for (const [name, group] of groups) {
+      const ranges = mergeRanges(group.ranges);
+      const widgets = group.field.acroField.getWidgets();
+      if (!widgets.length) throw editError("That text box couldn't be redacted.", "trace");
+      for (const widget of widgets) {
+        if (!globalThis.PdfText || !globalThis.PdfText.redactFieldAppearance(pdfLib, doc, widget, group.source, ranges)) {
+          throw editError("That text couldn't be redacted: the original words couldn't be removed from the file.", "trace");
+        }
+      }
+      const value = pdfLib.PDFHexString.fromText(group.cleaned);
+      group.field.acroField.dict.set(pdfLib.PDFName.of("V"), value);
+      if (group.field.acroField.dict.has(pdfLib.PDFName.of("DV"))) {
+        group.field.acroField.dict.set(pdfLib.PDFName.of("DV"), value);
+      }
+      group.field.acroField.dict.delete(pdfLib.PDFName.of("RV"));
+    }
+  }
+
   // images: [{ pageIndex, x, y, width, height, png }] in PDF user space; png is PNG bytes, with
   // transparency kept, so a signature with its background removed lands on the page as ink only.
   // extraPairs: [{ from, to, matchCase }] from find and replace, scrubbed like the edits' own text.
@@ -788,7 +1018,12 @@
         report.libraryLetters = [...results.libraryLetters].filter((edit) => !results.standardLetters.has(edit)).length;
         report.restricted = results.restricted.size;
         report.libraryFamilies = [...new Set([...results.libraryFamilies.values()].flatMap((names) => [...names]))];
-        for (const edit of changedTextEdits(textEdits)) report[results.get(edit) === "replaced" ? "replaced" : "standardFont"] += 1;
+        report.redacted = 0;
+        for (const edit of changedTextEdits(textEdits)) {
+          const result = results.get(edit);
+          if (result === "redacted") report.redacted += 1;
+          else report[result === "replaced" ? "replaced" : "standardFont"] += 1;
+        }
       }
       await drawInStandardFonts(pdfLib, doc, pages, textEdits, results);
 
@@ -803,6 +1038,7 @@
         }
         page.drawImage(embedded, { x: image.x, y: image.y, width: image.width, height: image.height });
       }
+      drawRedactions(pdfLib, pages, results);
 
       if (scrub) {
         for (const page of pages) {
@@ -814,6 +1050,7 @@
       // Finish everything that adds objects (field appearances, fonts, images), then delete every
       // object the document no longer uses, such as the streams that held the old text.
       form.updateFieldAppearances();
+      await redactFields(pdfLib, doc, form, originalBoxes, boxes);
       await doc.flush();
       dropUnreachable(pdfLib, doc);
       return await doc.save({ updateFieldAppearances: false });
@@ -837,6 +1074,13 @@
     textRunFromItem,
     standardFontName,
     changedTextEdits,
+    mergeRanges,
+    textWithoutRanges,
+    subtractRange,
+    boundaryAt,
+    selectBetween,
+    selectInside,
+    letterEdges,
     previewTextEdit,
     previewTextEdits,
     prepareFonts,

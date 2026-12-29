@@ -27,6 +27,7 @@ const nextBtn = document.getElementById("next-page");
 const pageLabel = document.getElementById("page-label");
 const imageInput = document.getElementById("image-file");
 const stageScroll = document.getElementById("stage-scroll");
+const stage = document.getElementById("stage");
 const canvas = document.getElementById("page-canvas");
 const overlays = document.getElementById("overlays");
 const editHint = document.getElementById("edit-hint");
@@ -55,6 +56,7 @@ let textEdits = new Map();
 // Pictures placed on pages, in PDF user space, with their prepared PNG.
 let images = [];
 let imageCounter = 0;
+let selectedKey = null;
 const measureContext = document.createElement("canvas").getContext("2d");
 
 function setStatus(message, isError = false) {
@@ -63,8 +65,148 @@ function setStatus(message, isError = false) {
   else delete statusEl.dataset.state;
 }
 
+function copyRanges(ranges) {
+  return ranges ? ranges.map((span) => ({ start: span.start, end: span.end })) : undefined;
+}
+
 function cloneBoxes(list) {
-  return list.map((box) => ({ ...box }));
+  return list.map((box) => ({ ...box, redactions: copyRanges(box.redactions) }));
+}
+
+function cloneEdit(edit) {
+  return { ...edit, redactions: copyRanges(edit.redactions) };
+}
+
+function holdSelection(button) {
+  button.addEventListener("mousedown", (event) => event.preventDefault());
+}
+
+function idleTextEdit(edit) {
+  return (edit.text || "") === (edit.original || "") && !(edit.redactions && edit.redactions.length);
+}
+
+function dropIdleTextEdits(keepKey = null) {
+  let dropped = false;
+  for (const [key, edit] of [...textEdits]) {
+    if (key === keepKey) continue;
+    if (idleTextEdit(edit)) {
+      textEdits.delete(key);
+      dropped = true;
+    }
+  }
+  return dropped;
+}
+
+function markSelected() {
+  for (const wrap of overlays.querySelectorAll("[data-key]")) {
+    wrap.toggleAttribute("data-selected", wrap.dataset.key === selectedKey);
+  }
+}
+
+function selectOverlay(key) {
+  selectedKey = key;
+  markSelected();
+}
+
+function deselectCurrent() {
+  selectedKey = null;
+  clearDragSelection();
+  if (document.activeElement && overlays.contains(document.activeElement)) document.activeElement.blur();
+  const selection = window.getSelection();
+  if (selection && selection.anchorNode && overlays.contains(selection.anchorNode)) selection.removeAllRanges();
+  if (dropIdleTextEdits() && currentViewport) {
+    drawOverlays(currentViewport);
+    return;
+  }
+  markSelected();
+}
+
+function revertBoxRedaction(box) {
+  remember();
+  const original = box.sourceText ?? box.text ?? "";
+  const restore = (item) => {
+    item.text = original;
+    item.sourceText = original;
+    item.redactions = undefined;
+  };
+  if (box.added) restore(box);
+  else {
+    for (const other of boxes) {
+      if (!other.added && other.name === box.name) restore(other);
+    }
+  }
+  selectedKey = box.key;
+  drawOverlays(currentViewport);
+}
+
+function redactionParts(original, redactions) {
+  const spans = PdfEdit.mergeRanges(redactions);
+  const parts = [];
+  let cursor = 0;
+  for (const span of spans) {
+    if (span.start > cursor) parts.push({ kind: "text", text: original.slice(cursor, span.start), start: cursor });
+    parts.push({ kind: "mark", text: original.slice(span.start, span.end), start: span.start, end: span.end });
+    cursor = span.end;
+  }
+  if (cursor < original.length) parts.push({ kind: "text", text: original.slice(cursor), start: cursor });
+  return parts;
+}
+
+function buildRedactionLine(original, redactions, font, className) {
+  const line = document.createElement("div");
+  line.className = className;
+  line.tabIndex = 0;
+  if (font) line.style.font = font;
+  for (const part of redactionParts(original, redactions)) {
+    const span = document.createElement("span");
+    span.dataset.start = String(part.start);
+    span.dataset.kind = part.kind;
+    if (part.kind === "mark") {
+      span.className = className === "box-redact-line" ? "box-redact-mark" : "text-redact-mark";
+      span.dataset.end = String(part.end);
+      measureContext.font = font || getComputedStyle(line).font;
+      span.style.width = `${Math.max(2, measureContext.measureText(part.text).width)}px`;
+      span.setAttribute("aria-hidden", "true");
+    } else {
+      span.className = className === "box-redact-line" ? "box-redact-keep" : "text-redact-keep";
+      span.textContent = part.text;
+    }
+    line.append(span);
+  }
+  return line;
+}
+
+function offsetInLine(line, node, offset) {
+  const host = node.nodeType === 3 ? node.parentElement : node;
+  const el = host && host.closest ? host.closest("[data-start]") : null;
+  if (!el || !line.contains(el)) return null;
+  const start = Number(el.dataset.start);
+  if (el.dataset.kind === "mark") return offset > 0 ? Number(el.dataset.end) : start;
+  return start + Math.min(offset, (el.textContent || "").length);
+}
+
+function rangeFromLine(line) {
+  const sel = window.getSelection();
+  if (!sel || sel.rangeCount === 0 || sel.isCollapsed) return null;
+  const range = sel.getRangeAt(0);
+  if (!line.contains(range.startContainer) || !line.contains(range.endContainer)) return null;
+  const start = offsetInLine(line, range.startContainer, range.startOffset);
+  const end = offsetInLine(line, range.endContainer, range.endOffset);
+  if (start === null || end === null || end === start) return null;
+  return { start: Math.min(start, end), end: Math.max(start, end) };
+}
+
+function originalIndex(original, redactions, index) {
+  const spans = PdfEdit.mergeRanges(redactions);
+  let display = 0;
+  let cursor = 0;
+  for (const span of spans) {
+    const keep = span.start - cursor;
+    if (index <= display + keep) return cursor + (index - display);
+    display += keep;
+    cursor = span.end;
+  }
+  return cursor + (index - display);
 }
 
 function resetView() {
@@ -86,6 +228,9 @@ function resetView() {
   renderedWidth = 0;
   viewer.hidden = true;
   overlays.replaceChildren();
+  selectedKey = null;
+  dragSelection = null;
+  pageEdges = { runs: null, edges: new Map() };
   downloadBtn.disabled = true;
   clearBtn.disabled = true;
   fileLabel.textContent = "Choose a PDF";
@@ -153,7 +298,7 @@ function updatePageChrome() {
   prevBtn.disabled = pageIndex <= 0;
   nextBtn.disabled = pageIndex >= pageCount - 1;
   editHint.textContent = pageCount
-    ? "Edit this PDF."
+    ? "Click text to edit it. Select text and choose Redact to black it out. Drag across lines to select several parts, or hold Shift and drag to select an area."
     : "";
 }
 
@@ -254,6 +399,8 @@ async function loadTextRuns(page, index) {
 
 function startTextEdit(run, viewport) {
   remember(`text:${run.key}`);
+  dropIdleTextEdits(run.key);
+  selectedKey = run.key;
   const edit = { ...run, original: run.text, ...sampleRunColors(run.rect, viewport), sampled: true };
   textEdits.set(run.key, edit);
   drawOverlays(viewport);
@@ -276,6 +423,11 @@ function buildTextEdit(edit, viewport) {
 
   const bar = document.createElement("div");
   bar.className = "pdf-box-bar";
+  const redact = document.createElement("button");
+  redact.type = "button";
+  redact.textContent = "Redact";
+  redact.setAttribute("aria-label", "Black out the selected text so it cannot be recovered");
+  holdSelection(redact);
   const revert = document.createElement("button");
   revert.type = "button";
   revert.textContent = "Revert";
@@ -283,9 +435,10 @@ function buildTextEdit(edit, viewport) {
   revert.addEventListener("click", () => {
     remember();
     textEdits.delete(edit.key);
+    selectedKey = null;
     drawOverlays(currentViewport);
   });
-  bar.append(revert);
+  bar.append(redact, revert);
 
   const input = document.createElement("input");
   input.type = "text";
@@ -348,7 +501,54 @@ function buildTextEdit(edit, viewport) {
   showNote();
   if (!edit.saveMode && edit.text !== edit.original) checkSave();
   wrap.toggleAttribute("data-live", isLive(edit));
-  wrap.append(bar, input, note);
+  const redacted = Boolean(edit.redactions && edit.redactions.length);
+  wrap.toggleAttribute("data-redacted", redacted);
+  let line = null;
+  if (redacted) {
+    line = buildRedactionLine(edit.original || "", edit.redactions, font, "text-redact-line");
+    line.style.lineHeight = `${css.height}px`;
+    line.style.height = `${css.height}px`;
+    line.style.color = cssColor(edit.color);
+    line.style.transform = input.style.transform;
+    line.setAttribute("aria-label", "Redacted page text");
+    line.addEventListener("pointerdown", () => selectOverlay(edit.key));
+    measureContext.font = font;
+    wrap.style.width = `${Math.max(css.width, Math.min(measureContext.measureText(edit.original || "").width + 4, viewport.width - css.left))}px`;
+  }
+  redact.addEventListener("click", () => {
+    let start;
+    let end;
+    if (line) {
+      const range = rangeFromLine(line);
+      if (!range) {
+        setStatus("Select the text to black out.");
+        return;
+      }
+      start = range.start;
+      end = range.end;
+    } else {
+      const from = input.selectionStart ?? 0;
+      const to = input.selectionEnd ?? 0;
+      if (to <= from) {
+        setStatus("Select the text to black out.");
+        return;
+      }
+      if ((edit.text || "") !== PdfEdit.textWithoutRanges(edit.original || "", edit.redactions || [])) {
+        setStatus("Revert this text before redacting it.");
+        return;
+      }
+      start = originalIndex(edit.original || "", edit.redactions || [], from);
+      end = originalIndex(edit.original || "", edit.redactions || [], to);
+    }
+    remember();
+    edit.redactions = PdfEdit.mergeRanges([...(edit.redactions || []), { start, end }]);
+    edit.text = PdfEdit.textWithoutRanges(edit.original || "", edit.redactions);
+    edit.saveMode = undefined;
+    selectedKey = null;
+    drawOverlays(currentViewport);
+  });
+  wrap.addEventListener("focusin", () => selectOverlay(edit.key));
+  wrap.append(bar, line || input, ...(line ? [] : [alignCaret(wrap, input, edit, viewport, css)]), note);
   return wrap;
 }
 
@@ -364,6 +564,7 @@ function buildTextHit(run, viewport) {
 }
 
 function drawOverlays(viewport) {
+  dragSelection = null;
   overlays.replaceChildren();
   if (!viewport) return;
   overlays.style.left = `${canvas.offsetLeft}px`;
@@ -397,8 +598,239 @@ function drawOverlays(viewport) {
     overlays.appendChild(buildImage(image, viewport));
   }
   drawFindHighlights(viewport);
+  markSelected();
   updatePageChrome();
   schedulePreview();
+}
+
+// ---- Selecting several parts at once ---------------------------------------------------------
+// Dragging across the page selects text in reading order; Shift-dragging selects what is inside
+// a rectangle. One Redact button blacks out every selected part.
+
+const DRAG_START_PX = 5;
+let dragSelection = null;
+let pageEdges = { runs: null, edges: new Map() };
+
+function edgesFor(run) {
+  const known = pageEdges.edges.get(run);
+  if (known) return known;
+  measureContext.font = cssFont(run, 100);
+  const widths = [0];
+  for (let i = 1; i <= run.text.length; i += 1) widths.push(measureContext.measureText(run.text.slice(0, i)).width);
+  const scale = run.width / (widths[widths.length - 1] || 1);
+  const edges = widths.map((width) => run.x + width * scale);
+  pageEdges.edges.set(run, edges);
+  return edges;
+}
+
+function prepareEdges() {
+  const runs = textRuns.get(pageIndex) || [];
+  if (pageEdges.runs === runs) return;
+  const current = { runs, edges: new Map(), exact: new Map() };
+  pageEdges = current;
+  const bytes = sourceBytes;
+  PdfEdit.letterEdges(bytes, pageIndex, runs)
+    .then((found) => {
+      if (pageEdges !== current || bytes !== sourceBytes) return;
+      for (const [run, edges] of found) {
+        current.edges.set(run, edges);
+        current.exact.set(run.key, edges);
+      }
+      updateLiveFlags();
+    })
+    .catch(() => {});
+}
+
+function clearDragSelection() {
+  dragSelection = null;
+  const layer = overlays.querySelector(".drag-select");
+  if (layer) layer.remove();
+}
+
+function drawDragSelection(parts, area, done) {
+  clearDragSelection();
+  const viewport = currentViewport;
+  const layer = document.createElement("div");
+  layer.className = "drag-select";
+  if (area) {
+    const box = document.createElement("div");
+    box.className = "drag-area";
+    place(box, pdfRectToCss(area, viewport));
+    layer.append(box);
+  }
+  let top = null;
+  for (const { run, start, end } of parts) {
+    const edges = edgesFor(run);
+    const css = pdfRectToCss({ x: edges[start], y: run.rect.y, width: Math.max(1, edges[end] - edges[start]), height: run.rect.height }, viewport);
+    const mark = document.createElement("div");
+    mark.className = "drag-hit";
+    place(mark, css);
+    layer.append(mark);
+    if (!top || css.top < top.top) top = css;
+  }
+  if (done && parts.length) {
+    const { changes, skipped } = plannedRedactions(parts);
+    const reverts = plannedReverts(parts);
+    const bar = document.createElement("div");
+    bar.className = "pdf-box-bar drag-bar";
+    bar.style.top = `${top.top - 30}px`;
+    const add = (label, aria, action) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "pdf-box-redact";
+      button.textContent = label;
+      button.setAttribute("aria-label", aria);
+      button.addEventListener("click", action);
+      bar.append(button);
+    };
+    if (changes.length || (skipped && !reverts.length)) {
+      add("Redact", `Black out the ${changes.length} selected ${changes.length === 1 ? "part" : "parts"} so they cannot be recovered`, redactDragSelection);
+    }
+    if (reverts.length) {
+      add("Revert", `Put back the redacted text in the ${reverts.length} selected ${reverts.length === 1 ? "part" : "parts"}`, revertDragSelection);
+    }
+    if (bar.childElementCount) {
+      bar.style.left = `${Math.max(0, Math.min(top.left, viewport.width - 80 * bar.childElementCount))}px`;
+      layer.append(bar);
+    }
+    dragSelection = parts;
+  }
+  overlays.append(layer);
+}
+
+function plannedRedactions(parts) {
+  const changes = [];
+  let skipped = 0;
+  for (const { run, start, end } of parts) {
+    const existing = textEdits.get(run.key);
+    const before = (existing && existing.redactions) || [];
+    if (existing && (existing.text || "") !== PdfEdit.textWithoutRanges(run.text, before)) {
+      skipped += 1;
+      continue;
+    }
+    const fresh = run.text.slice(start, end).split("").some(
+      (ch, offset) => !/\s/.test(ch) && !before.some((span) => start + offset >= span.start && start + offset < span.end),
+    );
+    if (!fresh) continue;
+    changes.push({ run, existing, redactions: PdfEdit.mergeRanges([...before, { start, end }]) });
+  }
+  return { changes, skipped };
+}
+
+function plannedReverts(parts) {
+  const reverts = [];
+  for (const { run, start, end } of parts) {
+    const edit = textEdits.get(run.key);
+    const before = (edit && edit.redactions) || [];
+    const touched = before.some((span) => run.text.slice(Math.max(span.start, start), Math.min(span.end, end)).trim());
+    if (touched) reverts.push({ edit, redactions: PdfEdit.subtractRange(run.text, before, { start, end }) });
+  }
+  return reverts;
+}
+
+function revertDragSelection() {
+  const reverts = plannedReverts(dragSelection || []);
+  if (!reverts.length) {
+    clearDragSelection();
+    return;
+  }
+  remember();
+  for (const { edit, redactions } of reverts) {
+    if (!redactions.length) {
+      textEdits.delete(edit.key);
+      continue;
+    }
+    edit.redactions = redactions;
+    edit.text = PdfEdit.textWithoutRanges(edit.original, redactions);
+    edit.saveMode = undefined;
+  }
+  selectedKey = null;
+  drawOverlays(currentViewport);
+}
+
+function redactDragSelection() {
+  const { changes, skipped } = plannedRedactions(dragSelection || []);
+  if (!changes.length) {
+    clearDragSelection();
+    if (skipped) setStatus("Revert the changed text before redacting it.");
+    return;
+  }
+  remember();
+  for (const { run, existing, redactions } of changes) {
+    const edit = existing || { ...run, original: run.text, ...sampleRunColors(run.rect, currentViewport), sampled: true };
+    edit.redactions = redactions;
+    edit.text = PdfEdit.textWithoutRanges(run.text, redactions);
+    edit.saveMode = undefined;
+    textEdits.set(run.key, edit);
+  }
+  selectedKey = null;
+  drawOverlays(currentViewport);
+  if (skipped) setStatus("Text you had changed was left as it is. Revert it before redacting it.");
+}
+
+function pagePoint(event) {
+  const box = overlays.getBoundingClientRect();
+  const [x, y] = currentViewport.convertToPdfPoint(event.clientX - box.left, event.clientY - box.top);
+  return { x, y };
+}
+
+function startDragSelection(event) {
+  if (event.button !== 0 || event.pointerType === "touch" || !currentViewport) return;
+  const target = event.target;
+  const onPage = target === overlays || target === canvas || target.closest(".text-hit, .text-redact-line");
+  if (!onPage) return;
+  prepareEdges();
+  const runs = textRuns.get(pageIndex) || [];
+  if (!runs.length) return;
+  const startX = event.clientX;
+  const startY = event.clientY;
+  const from = pagePoint(event);
+  const areaMode = event.shiftKey;
+  let dragging = false;
+  const update = (moveEvent, done) => {
+    const to = pagePoint(moveEvent);
+    if (areaMode) {
+      const area = { x: Math.min(from.x, to.x), y: Math.min(from.y, to.y), width: Math.abs(to.x - from.x), height: Math.abs(to.y - from.y) };
+      drawDragSelection(PdfEdit.selectInside(runs, area, edgesFor), done ? null : area, done);
+    } else {
+      drawDragSelection(PdfEdit.selectBetween(runs, from, to, edgesFor), null, done);
+    }
+  };
+  const onMove = (moveEvent) => {
+    if (!dragging) {
+      if (Math.hypot(moveEvent.clientX - startX, moveEvent.clientY - startY) < DRAG_START_PX) return;
+      dragging = true;
+      deselectCurrent();
+      overlays.classList.add("is-dragging");
+    }
+    moveEvent.preventDefault();
+    const selection = window.getSelection();
+    if (selection) selection.removeAllRanges();
+    update(moveEvent, false);
+  };
+  const finish = (upEvent) => {
+    window.removeEventListener("pointermove", onMove);
+    window.removeEventListener("pointerup", finish);
+    window.removeEventListener("pointercancel", finish);
+    if (!dragging) return;
+    overlays.classList.remove("is-dragging");
+    if (upEvent.type === "pointercancel" || !currentViewport) {
+      clearDragSelection();
+      return;
+    }
+    update(upEvent, true);
+    if (!dragSelection) clearDragSelection();
+    // The click that ends a drag doesn't open the line under it.
+    const swallow = (clickEvent) => {
+      clickEvent.stopPropagation();
+      clickEvent.preventDefault();
+    };
+    window.addEventListener("click", swallow, { capture: true, once: true });
+    setTimeout(() => window.removeEventListener("click", swallow, { capture: true }), 0);
+  };
+  window.addEventListener("pointermove", onMove);
+  window.addEventListener("pointerup", finish);
+  window.addEventListener("pointercancel", finish);
 }
 
 function buildBox(box, viewport) {
@@ -416,6 +848,13 @@ function buildBox(box, viewport) {
   move.className = "pdf-box-move";
   move.textContent = "Move";
   move.setAttribute("aria-label", "Move text box. Arrow keys nudge it.");
+
+  const redact = document.createElement("button");
+  redact.type = "button";
+  redact.className = "pdf-box-redact";
+  redact.textContent = "Redact";
+  redact.setAttribute("aria-label", "Black out the selected text in this box so it cannot be recovered");
+  holdSelection(redact);
 
   const remove = document.createElement("button");
   remove.type = "button";
@@ -436,17 +875,89 @@ function buildBox(box, viewport) {
   resize.className = "pdf-box-resize";
   resize.setAttribute("aria-label", "Resize text box");
 
-  bar.append(move, remove);
+  bar.append(move, redact, remove);
   wrap.append(bar, field, resize);
   bindMove(move, wrap, box, viewport);
   bindResize(resize, wrap, field, box, viewport);
   bindRemove(remove, box);
-  field.addEventListener("input", () => {
-    remember(`box:${box.key}`);
-    box.text = field.value;
+  const source = box.sourceText ?? box.text ?? "";
+  const redacted = Boolean(box.redactions && box.redactions.length);
+  wrap.toggleAttribute("data-redacted", redacted);
+  let line = null;
+  if (redacted) {
+    const revert = document.createElement("button");
+    revert.type = "button";
+    revert.className = "pdf-box-remove";
+    revert.textContent = "Revert";
+    revert.setAttribute("aria-label", "Put back the original text in this box");
+    revert.addEventListener("click", () => revertBoxRedaction(box));
+    bar.append(revert);
+    field.readOnly = true;
+    field.tabIndex = -1;
+    field.setAttribute("aria-hidden", "true");
+    const font = `${cssFontSize(box, css, viewport)}px Helvetica, Arial, sans-serif`;
+    line = buildRedactionLine(source, box.redactions, font, "box-redact-line");
+    line.style.fontSize = `${cssFontSize(box, css, viewport)}px`;
+    line.setAttribute("aria-label", `Redacted text box ${box.name}`);
+    line.addEventListener("pointerdown", () => selectOverlay(box.key));
+    wrap.append(line);
+  }
+  redact.addEventListener("click", () => {
+    let start;
+    let end;
+    if (line) {
+      const range = rangeFromLine(line);
+      if (!range) {
+        setStatus("Select the text to black out.");
+        return;
+      }
+      start = range.start;
+      end = range.end;
+    } else {
+      const from = field.selectionStart ?? 0;
+      const to = field.selectionEnd ?? 0;
+      if (to <= from) {
+        setStatus("Select the text to black out.");
+        return;
+      }
+      const original = box.sourceText ?? box.text ?? "";
+      if ((box.text || "") !== PdfEdit.textWithoutRanges(original, box.redactions || [])) {
+        setStatus("Undo the typing in this box before redacting it.");
+        return;
+      }
+      start = originalIndex(original, box.redactions || [], from);
+      end = originalIndex(original, box.redactions || [], to);
+    }
+    remember();
+    const original = box.sourceText ?? box.text ?? "";
+    box.sourceText = original;
+    box.redactions = PdfEdit.mergeRanges([...(box.redactions || []), { start, end }]);
+    box.text = PdfEdit.textWithoutRanges(original, box.redactions);
     if (!box.added) {
       for (const other of boxes) {
-        if (!other.added && other.name === box.name && other !== box) other.text = field.value;
+        if (!other.added && other.name === box.name && other !== box) {
+          other.sourceText = original;
+          other.redactions = copyRanges(box.redactions);
+          other.text = box.text;
+        }
+      }
+    }
+    selectedKey = null;
+    drawOverlays(currentViewport);
+  });
+  field.addEventListener("focus", () => selectOverlay(box.key));
+  wrap.addEventListener("focusin", () => selectOverlay(box.key));
+  field.addEventListener("input", () => {
+    if (box.redactions && box.redactions.length) return;
+    remember(`box:${box.key}`);
+    box.text = field.value;
+    box.sourceText = field.value;
+    if (!box.added) {
+      for (const other of boxes) {
+        if (!other.added && other.name === box.name && other !== box) {
+          other.text = field.value;
+          other.sourceText = field.value;
+        }
       }
     }
   });
@@ -609,14 +1120,14 @@ let lastGroupTime = 0;
 
 function captureState() {
   return {
-    textEdits: new Map([...textEdits].map(([key, edit]) => [key, { ...edit }])),
+    textEdits: new Map([...textEdits].map(([key, edit]) => [key, cloneEdit(edit)])),
     boxes: cloneBoxes(boxes),
     images: images.map((image) => ({ ...image })),
   };
 }
 
 function restoreState(state) {
-  textEdits = new Map([...state.textEdits].map(([key, edit]) => [key, { ...edit }]));
+  textEdits = new Map([...state.textEdits].map(([key, edit]) => [key, cloneEdit(edit)]));
   boxes = cloneBoxes(state.boxes);
   images = state.images.map((image) => ({ ...image }));
 }
@@ -824,13 +1335,17 @@ function drawFindHighlights(viewport) {
 function editFor(run, text) {
   const existing = textEdits.get(run.key);
   const base = existing || { ...run, original: run.text, background: [1, 1, 1], color: [0, 0, 0], sampled: false };
-  return { ...base, text };
+  const next = { ...base, text, redactions: copyRanges(base.redactions) };
+  if (next.redactions && next.redactions.length && text !== PdfEdit.textWithoutRanges(next.original || "", next.redactions)) {
+    next.redactions = undefined;
+  }
+  return next;
 }
 
 function commitEdits(edits, modes) {
   for (const edit of edits) {
     edit.saveMode = modes ? modes.get(edit) : undefined;
-    if ((edit.text || "") === (edit.original || "")) textEdits.delete(edit.key);
+    if ((edit.text || "") === (edit.original || "") && !(edit.redactions && edit.redactions.length)) textEdits.delete(edit.key);
     else textEdits.set(edit.key, edit);
   }
 }
@@ -838,7 +1353,13 @@ function commitEdits(edits, modes) {
 function replaceInField(result, replacement) {
   const { box, match } = result;
   const text = box.text.slice(0, match.segments[0].start) + replacement + box.text.slice(match.segments[0].end);
-  for (const other of boxes) if (other.name === box.name && !other.added) other.text = text;
+  for (const other of boxes) {
+    if (other.name === box.name && !other.added) {
+      other.text = text;
+      other.sourceText = text;
+      other.redactions = undefined;
+    }
+  }
 }
 
 // Candidate edits for a set of matches, applied right to left within each page so earlier
@@ -1128,6 +1649,8 @@ function buildImage(image, viewport) {
   resize.setAttribute("aria-label", "Resize image. Arrow keys make it larger or smaller.");
 
   wrap.append(picture, bar, resize);
+  wrap.addEventListener("pointerdown", () => selectOverlay(image.key));
+  wrap.addEventListener("focusin", () => selectOverlay(image.key));
   bindMove(move, wrap, image, viewport);
   bindImageResize(resize, wrap, image, viewport);
   return wrap;
@@ -1232,16 +1755,127 @@ function isLive(edit) {
 function updateLiveFlags() {
   for (const wrap of overlays.querySelectorAll(".text-edit")) {
     const edit = textEdits.get(wrap.dataset.key);
-    if (edit) wrap.toggleAttribute("data-live", isLive(edit));
+    if (!edit) continue;
+    wrap.toggleAttribute("data-live", isLive(edit));
+    if (wrap.drawCaret) wrap.drawCaret();
   }
 }
+
+// Where each letter of a live edit is drawn on the page, or null when that isn't known.
+function liveEdges(edit) {
+  if (!isLive(edit)) return null;
+  if (canvasShows.texts.has(edit.key)) return (canvasShows.edges && canvasShows.edges.get(edit.key)) || null;
+  return pageEdges.exact ? pageEdges.exact.get(edit.key) || null : null;
+}
+
+// The input's font can't follow the page's spacing, so while the page shows the edit, the caret
+// and selection are drawn where the page's letters are, and clicks land on those letters.
+function alignCaret(wrap, input, edit, viewport, css) {
+  const mark = document.createElement("div");
+  mark.className = "text-caret";
+  mark.setAttribute("aria-hidden", "true");
+  mark.style.color = cssColor(edit.color);
+  const toCss = (x) => (x - edit.rect.x) * viewport.scale;
+  let last = null;
+  const edges = () => {
+    const text = input.value;
+    const found = liveEdges(edit);
+    if (found && found.length === text.length + 1) {
+      last = { text, found };
+      return found;
+    }
+    // Until the page is drawn again, letters typed since are spaced out from the last drawing.
+    if (!last || !wrap.hasAttribute("data-live")) return null;
+    const old = last.text;
+    let start = 0;
+    while (start < old.length && start < text.length && old[start] === text[start]) start += 1;
+    let tail = 0;
+    while (tail < old.length - start && tail < text.length - start && old[old.length - 1 - tail] === text[text.length - 1 - tail]) tail += 1;
+    const out = last.found.slice(0, start + 1);
+    const step = edit.fontSize * 0.5;
+    for (let i = start; i < text.length - tail; i += 1) out.push(out[out.length - 1] + step);
+    const shift = out[out.length - 1] - last.found[old.length - tail];
+    for (let i = old.length - tail + 1; i <= old.length; i += 1) out.push(last.found[i] + shift);
+    return out;
+  };
+  const draw = () => {
+    const at = edges();
+    wrap.toggleAttribute("data-aligned", Boolean(at));
+    if (at) {
+      const needed = toCss(at[at.length - 1]) + viewport.scale + 4;
+      wrap.style.width = `${Math.max(css.width, Math.min(needed, viewport.width - css.left))}px`;
+    }
+    if (!at || document.activeElement !== input) {
+      mark.hidden = true;
+      return;
+    }
+    const start = input.selectionStart ?? 0;
+    const end = input.selectionEnd ?? start;
+    mark.hidden = false;
+    mark.classList.toggle("is-range", end > start);
+    mark.style.left = `${toCss(at[start])}px`;
+    mark.style.width = end > start ? `${Math.max(1, toCss(at[end]) - toCss(at[start]))}px` : "";
+  };
+  wrap.drawCaret = draw;
+  const indexAt = (event, at) => {
+    const x = edit.rect.x + (event.clientX - wrap.getBoundingClientRect().left) / viewport.scale;
+    return PdfEdit.boundaryAt(at, x);
+  };
+  let pointer = "";
+  input.addEventListener("pointerdown", (event) => {
+    pointer = event.pointerType;
+    const at = edges();
+    if (!at || event.button !== 0 || event.pointerType === "touch") return;
+    event.preventDefault();
+    const wasFocused = document.activeElement === input;
+    const index = indexAt(event, at);
+    let anchor = index;
+    if (event.shiftKey && wasFocused) anchor = input.selectionDirection === "backward" ? input.selectionEnd : input.selectionStart;
+    input.focus({ preventScroll: true });
+    const select = (to) => {
+      input.setSelectionRange(Math.min(anchor, to), Math.max(anchor, to), to < anchor ? "backward" : "forward");
+      draw();
+    };
+    select(index);
+    const onMove = (moveEvent) => select(indexAt(moveEvent, at));
+    const onUp = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
+  });
+  input.addEventListener("mousedown", (event) => {
+    if (edges() && event.button === 0 && pointer !== "touch") event.preventDefault();
+  });
+  input.addEventListener("dblclick", (event) => {
+    const at = edges();
+    if (!at) return;
+    const text = input.value;
+    let start = indexAt(event, at);
+    let end = start;
+    while (start > 0 && !/\s/.test(text[start - 1])) start -= 1;
+    while (end < text.length && !/\s/.test(text[end])) end += 1;
+    input.setSelectionRange(start, end);
+    draw();
+  });
+  for (const type of ["focus", "blur", "keyup", "select", "input"]) input.addEventListener(type, () => queueMicrotask(draw));
+  return mark;
+}
+
+document.addEventListener("selectionchange", () => {
+  const wrap = document.activeElement && document.activeElement.closest && document.activeElement.closest(".text-edit");
+  if (wrap && wrap.drawCaret) wrap.drawCaret();
+});
 
 function changedEditsOn(index) {
   return [...textEdits.values()].filter((edit) => edit.pageIndex === index && (edit.text || "") !== (edit.original || ""));
 }
 
 function previewSignature(index, edits) {
-  return JSON.stringify([index, canvas.width, edits.map((edit) => [edit.key, edit.text])]);
+  return JSON.stringify([index, canvas.width, edits.map((edit) => [edit.key, edit.text, edit.redactions || []])]);
 }
 
 // Drawn straight away on every change, with no waiting for a pause in typing. While one drawing
@@ -1284,10 +1918,12 @@ async function paintPreview() {
   try {
     let page;
     let applied = new Set();
+    let edges = new Map();
     if (edits.length) {
       const preview = await PdfEdit.previewPage(bytes, index, edits);
       if (stale()) return;
       applied = preview.applied;
+      edges = preview.edges || edges;
       task = pdfjs.getDocument({
         data: preview.bytes,
         worker: previewWorker,
@@ -1326,7 +1962,11 @@ async function paintPreview() {
       context.restore();
     }
     paintedRows = now;
-    canvasShows = { pageIndex: index, texts: new Map([...applied].map((edit) => [edit.key, edit.text])) };
+    canvasShows = {
+      pageIndex: index,
+      texts: new Map([...applied].map((edit) => [edit.key, edit.text])),
+      edges: new Map([...edges].map(([edit, positions]) => [edit.key, positions])),
+    };
     paintedSignature = signature;
     updateLiveFlags();
   } catch (error) {
@@ -1413,10 +2053,12 @@ async function renderPageNow(attempt = 0) {
   renderedPage = index;
   renderedScale = scale;
   renderedWidth = widthNow;
+  selectedKey = null;
   // The original page is on the canvas; edits on it are drawn in by paintPreview.
   canvasShows = { pageIndex: index, texts: new Map() };
   paintedSignature = previewSignature(index, []);
   drawOverlays(viewport);
+  prepareEdges();
 
   if (attempt < 2 && stageScroll.offsetWidth && stageWidth() !== widthNow) {
     return renderPageNow(attempt + 1);
@@ -1664,6 +2306,19 @@ document.addEventListener("keydown", (event) => {
     event.preventDefault();
     stepMatch(event.shiftKey ? -1 : 1);
   }
+  if (event.key === "Escape" && !inFindBar && sourceBytes && !viewer.hidden) {
+    deselectCurrent();
+  }
+});
+
+function emptySpace(target) {
+  return target === overlays || target === canvas || target === stage || target === stageScroll;
+}
+
+stageScroll.addEventListener("pointerdown", (event) => {
+  if (!event.target.closest(".drag-bar")) clearDragSelection();
+  if (emptySpace(event.target)) deselectCurrent();
+  startDragSelection(event);
 });
 
 imageInput.addEventListener("change", () => {
