@@ -131,6 +131,12 @@
       "path": "/image-compressor/index.html"
     },
     {
+      "id": "image-resizer",
+      "label": "Image Resizer",
+      "category": "files",
+      "path": "/image-resizer/index.html"
+    },
+    {
       "id": "pdfeditor",
       "label": "PDF Editor",
       "category": "files",

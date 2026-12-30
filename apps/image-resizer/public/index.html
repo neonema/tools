@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Resize Images by Pixels or Percentage | NeoNema</title>
+    <meta
+      name="description"
+      content="Resize a JPEG, PNG or WebP image by pixels or percentage in your browser. Lock the aspect ratio or stretch, preview the result and download it without uploading."
+    />
+    <link rel="canonical" href="https://tools.neonema.com/image-resizer/" />
+    <link rel="icon" type="image/png" href="./NeoNema.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+    <script>
+      (function () {
+        if (window.self !== window.top) {
+          document.documentElement.classList.add("hub-embed");
+        }
+      })();
+    </script>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <header class="header">
+      <div class="header-inner">
+        <div class="brand">
+          <a href="https://neonema.com/">
+            <img src="./NeoNema.png" alt="NeoNema" class="brand-main" />
+          </a>
+        </div>
+      </div>
+    </header>
+
+    <main class="container">
+      <section class="hero">
+        <p class="kicker">Fast. Private. Useful.</p>
+        <h1>Resize Images by Pixels or Percentage</h1>
+        <p class="hero-copy">Make a photo smaller by pixels or percentage without uploading it.</p>
+      </section>
+
+      <section class="tool-card" id="tool" aria-labelledby="tool-title">
+        <h2 id="tool-title" class="visually-hidden">Image resizer</h2>
+
+        <label class="file-drop" id="file-drop" for="image-file">
+          <span class="file-drop-title">Drop an image here</span>
+          <span class="file-drop-action">Choose image</span>
+          <span class="file-drop-hint">JPEG, PNG or WebP. Click to browse or paste from your clipboard.</span>
+          <span class="file-drop-hint" id="limit-note">Up to 50 MB and 40 megapixels, or 30 MB and 25 megapixels on phones and tablets.</span>
+          <input id="image-file" type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" />
+        </label>
+
+        <div class="example-row" id="example-row">
+          <button id="example-btn" type="button" class="ghost-btn">Try a sample image</button>
+        </div>
+
+        <div class="source" id="source" hidden>
+          <canvas id="source-preview" class="preview" role="img" aria-label="Original image preview"></canvas>
+          <div class="source-info">
+            <p class="file-name" id="source-name"></p>
+            <dl class="facts">
+              <div><dt>Format</dt><dd id="source-format"></dd></div>
+              <div><dt>Width</dt><dd id="source-width"></dd></div>
+              <div><dt>Height</dt><dd id="source-height"></dd></div>
+              <div><dt>File size</dt><dd id="source-size"></dd></div>
+            </dl>
+            <div class="actions">
+              <button id="change-btn" type="button" class="ghost-btn">Choose another image</button>
+            </div>
+          </div>
+        </div>
+
+        <p class="empty-state" id="empty-state">Choose an image to set its new size.</p>
+
+        <div class="controls" id="controls" hidden>
+          <fieldset class="size">
+            <legend>New size</legend>
+            <div class="modes" id="mode-group" role="group" aria-label="Size mode">
+              <button type="button" class="mode" data-mode="pixels" aria-pressed="true">Pixels</button>
+              <button type="button" class="mode" data-mode="percent" aria-pressed="false">Percent</button>
+            </div>
+            <div class="presets" id="presets">
+              <button type="button" class="preset" data-percent="25" aria-pressed="false">25%</button>
+              <button type="button" class="preset" data-percent="50" aria-pressed="false">50%</button>
+              <button type="button" class="preset" data-percent="75" aria-pressed="false">75%</button>
+              <button type="button" class="preset" data-percent="100" aria-pressed="true">100%</button>
+            </div>
+            <div class="dimensions">
+              <div>
+                <label for="width-input" id="width-label">Width (px)</label>
+                <input id="width-input" type="text" inputmode="decimal" autocomplete="off" aria-describedby="size-help planned-size" />
+              </div>
+              <div>
+                <label for="height-input" id="height-label">Height (px)</label>
+                <input id="height-input" type="text" inputmode="decimal" autocomplete="off" aria-describedby="size-help planned-size" />
+              </div>
+            </div>
+            <label class="check" for="aspect-lock">
+              <input id="aspect-lock" type="checkbox" checked />
+              <span>Lock aspect ratio</span>
+            </label>
+            <p class="help" id="size-help">
+              With the lock on, the other side follows the last side you edited. This tool only makes images smaller, so the result cannot be larger than the original.
+            </p>
+            <p class="planned" id="planned-size" aria-live="polite"></p>
+          </fieldset>
+
+          <label for="output-format">Output format</label>
+          <select id="output-format" aria-describedby="format-note">
+            <option value="">Choose a format</option>
+            <option value="image/jpeg">JPEG</option>
+            <option value="image/png">PNG</option>
+            <option value="image/webp">WebP</option>
+          </select>
+          <p class="help" id="format-note"></p>
+        </div>
+
+        <div class="actions main-actions">
+          <button id="resize-btn" type="button" class="primary-btn" disabled>Resize image</button>
+          <button id="cancel-btn" type="button" class="ghost-btn" hidden>Cancel</button>
+          <button id="reset-btn" type="button" class="ghost-btn">Reset</button>
+        </div>
+
+        <p id="status" class="status" role="status" aria-live="polite"></p>
+        <p id="error" class="error" role="alert"></p>
+
+        <div class="actions" id="recovery" hidden>
+          <button id="retry-btn" type="button" class="ghost-btn">Try again</button>
+        </div>
+
+        <section class="result" id="result" aria-labelledby="result-title" hidden>
+          <h3 id="result-title" tabindex="-1">Resized image</h3>
+          <div class="compare">
+            <figure>
+              <canvas id="before-preview" class="preview" role="img" aria-label="Original image"></canvas>
+              <figcaption>
+                <strong>Original</strong>
+                <span id="before-dimensions"></span>
+                <span id="before-format"></span>
+                <span id="before-size"></span>
+              </figcaption>
+            </figure>
+            <figure>
+              <img id="after-preview" class="preview" alt="Resized image" />
+              <figcaption>
+                <strong>Resized</strong>
+                <span id="after-dimensions"></span>
+                <span id="after-format"></span>
+                <span id="after-size"></span>
+              </figcaption>
+            </figure>
+          </div>
+          <p class="help" id="quality-note"></p>
+          <p class="help" id="download-name"></p>
+          <div class="actions">
+            <button id="download-btn" type="button" class="primary-btn" disabled>Download image</button>
+            <button id="again-btn" type="button" class="ghost-btn">Change size</button>
+          </div>
+        </section>
+      </section>
+
+      <div class="guide">
+        <section aria-labelledby="how-title">
+          <h2 id="how-title">How to resize an image</h2>
+          <ol>
+            <li>Drop, choose or paste a still JPEG, PNG or WebP image.</li>
+            <li>Enter a width or height in pixels, or switch to Percent and pick 25%, 50% or 75%.</li>
+            <li>Keep <strong>Lock aspect ratio</strong> on so the picture keeps its proportions, or turn it off to stretch.</li>
+            <li>Select <strong>Resize image</strong>, check the preview and the pixel size, then download.</li>
+          </ol>
+        </section>
+
+        <section aria-labelledby="example-title">
+          <h2 id="example-title">Worked example</h2>
+          <p>
+            Select <strong>Try a sample image</strong> above. The sample is 1600 × 900 pixels. Enter a width of 800 with the lock on and the height becomes 450. Choose 25% and the result is 400 × 225. Every size is calculated from the original 1600 × 900, so switching from 50% to 25% and back to 100% always starts from that original image.
+          </p>
+        </section>
+
+        <section aria-labelledby="wide-title">
+          <h2 id="wide-title">How do I resize a photo to 800 pixels wide without stretching it?</h2>
+          <p>
+            Open the photo, leave <strong>Pixels</strong> and <strong>Lock aspect ratio</strong> selected, and type 800 in Width. The height is calculated from the original proportions and rounded to a whole pixel. For example, a 1600 × 900 photo becomes 800 × 450. Then select <strong>Resize image</strong> and download the file.
+          </p>
+        </section>
+
+        <section aria-labelledby="kb-title">
+          <h2 id="kb-title">Pixels versus a file-size limit</h2>
+          <p>
+            Resizing changes the width and height in pixels. It does not guarantee a file size in KB or MB, because the saved size also depends on the format, the detail in the picture and the quality setting. If a form asks for a photo under 100 KB, use the Image Compressor instead, or resize first and then compress.
+          </p>
+        </section>
+
+        <section aria-labelledby="fail-title">
+          <h2 id="fail-title">If the resize fails</h2>
+          <p>
+            Zero, blank, negative or non-numeric sizes are rejected, and so is a width or height larger than the original. Animated images, GIFs, HEIC photos and SVG files are not supported. If the browser cannot save the original format, choose one of the formats it offers. After an error, correct the setting or choose another image and try again. You do not need to reload the page.
+          </p>
+        </section>
+      </div>
+
+      <p class="privacy-note">
+        <span class="privacy-bold">Private by design.</span>
+        Resizing happens entirely on your device. NeoNema never sees the image you choose.
+      </p>
+    </main>
+
+    <footer class="footer">
+      <a href="./privacy-policy.html">Privacy Policy</a>
+      <a href="./terms.html">Terms of Service</a>
+      <a href="https://neonema.com/request.html">Request a feature</a>
+    </footer>
+
+    <script src="/image-compressor/image-kit.js"></script>
+    <script src="./resize.js"></script>
+    <script src="./app.js"></script>
+  </body>
+</html>
